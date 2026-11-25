@@ -36,7 +36,10 @@ server.registerTool(
         domains: z.array(z.string()),
         model: z.object({ provider: z.string(), default: z.string() }),
         packs: z.array(z.string()).optional(),
-        disabledToolsets: z.array(z.string()).optional(),
+        disabledToolsets: z
+          .array(z.string())
+          .optional()
+          .describe("Toolsets de Hermes que el DSA no puede usar (web, browser, terminal, file, code_execution, delegation, cronjob…). Todo lo demás viene encendido"),
         budget: z.object({ monthlyTokens: z.number().optional(), monthlyUsd: z.number().optional() }).optional(),
         soul: z.string(),
         avatar: z

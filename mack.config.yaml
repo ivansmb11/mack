@@ -13,7 +13,21 @@ hermes:
   apiUrl: http://127.0.0.1:8642
   # Secrets copied from the orchestrator's .env into every new DSA.
   # Messaging-platform tokens are excluded on purpose: only Mack talks to you.
-  inheritEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, NOUS_API_KEY, GEMINI_API_KEY]
+  # Web search keys too: without them web_search falls back to Hermes' keyless backend.
+  inheritEnv:
+    - ANTHROPIC_API_KEY
+    - OPENAI_API_KEY
+    - OPENROUTER_API_KEY
+    - NOUS_API_KEY
+    - GEMINI_API_KEY
+    - TAVILY_API_KEY
+    - EXA_API_KEY
+    - PERPLEXITY_API_KEY
+    - PARALLEL_API_KEY
+    - FIRECRAWL_API_KEY
+    - FIRECRAWL_API_URL
+    - BRAVE_SEARCH_API_KEY
+    - SEARXNG_URL
 
 dataDir: ~/.mack
 
