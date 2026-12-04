@@ -59,6 +59,11 @@ interface HermesUsage {
   output_tokens?: number;
 }
 
+interface HermesRunStatus {
+  execution_generation?: number;
+  pending_controls?: { prompt_id: string; kind: string }[];
+}
+
 const JOB_ID = /^[a-f0-9]{12}$/;
 
 /**
@@ -254,10 +259,19 @@ export class BotsService {
   }
 
   async approve(name: string, runId: string, choice: string, requestId?: string): Promise<void> {
-    await this.hermes.json(name, `/v1/runs/${encodeURIComponent(runId)}/approval`, {
-      method: "POST",
-      json: { choice, ...(requestId && { request_id: requestId }) },
-    });
+    const run = `/v1/runs/${encodeURIComponent(runId)}`;
+    const status = await this.hermes.json<HermesRunStatus>(name, run);
+    // With session authority on, Hermes rejects (invalid_params) any body that isn't exactly
+    // {request_id, execution_generation, choice}; the generation only appears on the run status.
+    const json =
+      typeof status.execution_generation === "number"
+        ? {
+            choice,
+            execution_generation: status.execution_generation,
+            request_id: requestId ?? status.pending_controls?.find((p) => p.kind === "approval")?.prompt_id,
+          }
+        : { choice, ...(requestId && { request_id: requestId }) };
+    await this.hermes.json(name, `${run}/approval`, { method: "POST", json });
   }
 
   async stopRun(name: string, runId: string): Promise<void> {
