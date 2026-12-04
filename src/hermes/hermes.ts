@@ -17,6 +17,8 @@ export interface Hermes {
   deleteProfile(name: string): Promise<void>;
   serve(name: string): Promise<void>;
   park(name: string): Promise<void>;
+  /** Graceful: in-flight turns finish first. Bots only discover MCP servers when the gateway starts. */
+  restartGateway(): Promise<void>;
 }
 
 /** Documented provisioning hook: a profile created with this marker stays offline until `gateway start`. */
@@ -31,14 +33,19 @@ export function cliHermes(bin: string, home: string): Hermes {
     deleteProfile: async (name) => void (await hermes("profile", "delete", name, "--yes")),
     serve: async (name) => void (await hermes("-p", name, "gateway", "start")),
     park: async (name) => writeFileSync(join(profileDir(name), PARKED_MARKER), ""),
+    restartGateway: async () => void (await hermes("gateway", "restart")),
   };
 }
 
 /** In-process stand-in for tests and MACK_DRY_RUN: lays out profile dirs and models parking. */
-export function fakeHermes(home: string): Hermes & { served(name: string): boolean } {
+export function fakeHermes(home: string): Hermes & { served(name: string): boolean; gatewayRestarts: number } {
   const profileDir = (name: string) => join(home, "profiles", name);
   const marker = (name: string) => join(profileDir(name), PARKED_MARKER);
   return {
+    gatewayRestarts: 0,
+    async restartGateway() {
+      this.gatewayRestarts++;
+    },
     profileDir,
     served: (name) => existsSync(profileDir(name)) && !existsSync(marker(name)),
     createProfile: async (name) => void mkdirSync(profileDir(name), { recursive: true }),

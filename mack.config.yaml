@@ -1,6 +1,8 @@
 domain: mack.ivanmendoza.dev
 # Where GitHub and other senders reach /hooks/<id>: Tailscale Funnel publishes only /hooks on :8443; the dashboard stays tailnet-only on :443.
 publicUrl: https://ivans-mac-mini.tailc40e30.ts.net:8443
+# Where the dashboard opens (tailnet-only); OAuth providers redirect the browser back here after consent.
+appUrl: https://ivans-mac-mini.tailc40e30.ts.net
 
 server:
   host: 127.0.0.1
@@ -13,6 +15,8 @@ hermes:
   # Hermes ≥ 0.23 runs one host gateway (default profile) whose API server fronts every
   # profile at <apiUrl>/p/<profile>/v1, each authenticated with that profile's own key.
   apiUrl: http://127.0.0.1:8642
+  # Hermes' dashboard API (loopback, token in <dataDir>/hermes-dashboard.token): MCP connections and their OAuth.
+  dashboardUrl: http://127.0.0.1:9119
   # Secrets copied from the orchestrator's .env into every new DSA.
   # Messaging-platform tokens are excluded on purpose: only Mack talks to you.
   # Web search keys too: without them web_search falls back to Hermes' keyless backend.

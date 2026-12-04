@@ -155,6 +155,49 @@ server.registerTool(
 );
 
 server.registerTool(
+  "connection_catalog",
+  { description: "Servicios MCP remotos que se pueden conectar a un bot (Linear, Notion, Atlassian, Asana, Figma, GitLab…), con su URL y tipo de auth." },
+  async () => asText(await api("GET", "/api/connections/catalog")),
+);
+
+server.registerTool(
+  "connection_list",
+  { description: "Conexiones MCP de un bot y si ya están autorizadas.", inputSchema: { agent: z.string() } },
+  async ({ agent }) => asText(await api("GET", `/api/bots/${agent}/connections`)),
+);
+
+server.registerTool(
+  "connection_add",
+  {
+    description: "Agrega un servidor MCP remoto a un bot. Con auth=oauth después hay que llamar connection_connect para que Iván dé permiso.",
+    inputSchema: {
+      agent: z.string(),
+      name: z.string().describe("kebab-case, p. ej. linear"),
+      url: z.string().describe("URL https del servidor MCP (del catálogo o la que dé Iván)"),
+      auth: z.enum(["oauth", "none"]).default("oauth"),
+    },
+  },
+  async ({ agent, ...input }) => asText(await api("POST", `/api/bots/${agent}/connections`, input)),
+);
+
+server.registerTool(
+  "connection_connect",
+  {
+    description:
+      "Inicia el permiso OAuth de una conexión y regresa authorizationUrl: dale ese link a Iván para que lo abra y apruebe. " +
+      "Cuando aprueba, Mack recarga a los bots solo. Revisa con connection_list que quedó connected.",
+    inputSchema: { agent: z.string(), name: z.string() },
+  },
+  async ({ agent, name }) => asText(await api("POST", `/api/bots/${agent}/connections/${name}/connect`)),
+);
+
+server.registerTool(
+  "connection_remove",
+  { description: "Quita una conexión de un bot y borra sus tokens.", inputSchema: { agent: z.string(), name: z.string() } },
+  async ({ agent, name }) => asText(await api("DELETE", `/api/bots/${agent}/connections/${name}`)),
+);
+
+server.registerTool(
   "ledger_summary",
   { description: "Gasto del mes: tokens y USD por agente, presupuestos, suscripciones y total." },
   async () => asText(await api("GET", "/api/ledger/summary")),

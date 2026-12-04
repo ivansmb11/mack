@@ -32,7 +32,7 @@ LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
 step() { printf '\n\033[1;32m▸ %s\033[0m\n' "$*"; }
 # launchd starts jobs with a bare PATH; the control plane shells out to hermes, git and docker.
 render() { sed -e "s#__ROOT__#$ROOT#g" -e "s#__HOME__#$HOME#g" -e "s#__NODE__#$(command -v node)#g" -e "s#__PATH__#$PATH#g" \
-               -e "s#__CLOUDFLARED__#$(command -v cloudflared || true)#g" -e "s#__TUNNEL_ID__#${TUNNEL_ID:-}#g" "$1"; }
+               -e "s#__HERMES__#$(command -v hermes || true)#g" -e "s#__CLOUDFLARED__#$(command -v cloudflared || true)#g" -e "s#__TUNNEL_ID__#${TUNNEL_ID:-}#g" "$1"; }
 env_set() {  # env_set <file> <KEY> <value> [--keep]: --keep leaves an existing value alone
   local file="$1" key="$2" value="$3"
   touch "$file" && chmod 600 "$file"
@@ -99,6 +99,11 @@ done
 hermes config set gateway.multiplex_profiles true
 hermes gateway install
 hermes gateway start || hermes gateway restart
+
+step "Dashboard de Hermes (loopback; Mack lo usa para las conexiones MCP con OAuth)"
+[[ -s "$DATA/hermes-dashboard.token" ]] || (umask 077 && openssl rand -hex 32 > "$DATA/hermes-dashboard.token")
+render "$ROOT/infra/launchd/dev.ivanmendoza.hermes-dashboard.plist.template" > "$LAUNCH_AGENTS/dev.ivanmendoza.hermes-dashboard.plist"
+reload_agent dev.ivanmendoza.hermes-dashboard
 
 step "Control plane (launchd)"
 render "$ROOT/infra/launchd/dev.ivanmendoza.mack.plist.template" > "$LAUNCH_AGENTS/dev.ivanmendoza.mack.plist"

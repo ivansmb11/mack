@@ -25,6 +25,9 @@ import type {
   Subscription,
   Trigger,
   TriggerInput,
+  CatalogEntry,
+  Connection,
+  ConnectionFlow,
 } from "@/lib/types";
 
 type Look = { avatar: string; color: string };
@@ -36,6 +39,8 @@ export const keys = {
   routines: (name: string) => ["bots", name, "routines"],
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
   triggers: (name: string) => ["bots", name, "triggers"],
+  connections: (name: string) => ["bots", name, "connections"],
+  catalog: ["connections", "catalog"],
   groups: ["groups"],
   groupMessages: (id: string) => ["groups", id, "messages"],
   agents: ["agents"],
@@ -263,6 +268,35 @@ export function useRoutineMutations(name: string) {
       onSuccess: () => (toast.success("Rutina eliminada."), refresh()),
       onError: fail,
     }),
+  };
+}
+
+export const useConnections = (name: string) =>
+  useQuery({ queryKey: keys.connections(name), queryFn: () => api<Connection[]>(`/api/bots/${name}/connections`) });
+
+export const useConnectionCatalog = (enabled: boolean) =>
+  useQuery({ queryKey: keys.catalog, queryFn: () => api<CatalogEntry[]>("/api/connections/catalog"), enabled, staleTime: 10 * 60_000 });
+
+export function useConnectionMutations(name: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.connections(name) });
+  return {
+    add: useMutation({
+      mutationFn: (c: { name: string; url: string; auth: "oauth" | "none" }) => post<Connection>(`/api/bots/${name}/connections`, c),
+      onSuccess: refresh,
+      onError: fail,
+    }),
+    connect: useMutation({
+      mutationFn: (server: string) => post<ConnectionFlow>(`/api/bots/${name}/connections/${server}/connect`),
+      onError: fail,
+    }),
+    remove: useMutation({
+      mutationFn: (server: string) => del(`/api/bots/${name}/connections/${server}`),
+      onSuccess: () => (toast.success("Conexión quitada; sus tokens se borraron."), refresh()),
+      onError: fail,
+    }),
+    flow: (flowId: string) => api<ConnectionFlow>(`/api/bots/${name}/connections/flows/${flowId}`),
+    refresh,
   };
 }
 

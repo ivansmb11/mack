@@ -14,12 +14,16 @@ const ConfigSchema = z.object({
   domain: z.string(),
   /** Base URL outside services use to reach /hooks; defaults to https://<domain>. */
   publicUrl: z.string().url().optional(),
+  /** Where Iván's browser opens Mack; OAuth providers send him back here. Defaults to https://<domain>. */
+  appUrl: z.string().url().optional(),
   server: z.object({ host: z.string(), port: z.number().int() }),
   hermes: z.object({
     bin: z.string(),
     home: z.string().transform(expandHome),
     orchestrator: z.string(),
     apiUrl: z.url().transform((u) => u.replace(/\/$/, "")),
+    /** Hermes' own dashboard API, loopback only: Mack drives its MCP OAuth flows through it. */
+    dashboardUrl: z.url().default("http://127.0.0.1:9119").transform((u) => u.replace(/\/$/, "")),
     inheritEnv: z.array(z.string()),
   }),
   dataDir: z.string().transform(expandHome),

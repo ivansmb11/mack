@@ -85,6 +85,7 @@ El script se puede volver a correr sin problema. Hace esto:
 - "Agrega login con passkeys a ~/repos/app" → `dev` redacta el spec y los tickets, y luego la skill `mack-factory` encola un trabajo por ticket.
 - "¿Cuánto llevo gastado este mes?" → skill `mack-ledger`.
 - "Avísame cuando abran un PR en mack" → skill `mack-triggers`: crea un trigger que despierta al bot con cada evento (GitHub o cualquier webhook), descarta las entregas repetidas, junta las ráfagas en un solo turno y solo te escribe si amerita. También se crean en el panel del bot, pestaña **Eventos**. Para que GitHub llegue, `/hooks` tiene que ser público (p. ej. `tailscale funnel`); el resto de Mack puede seguir privado.
+- "Conecta Linear a dev" → skill `mack-connections`. También se hace desde la pestaña **Conexiones** del bot, con el catálogo de Hermes (66 servicios remotos) o con la URL de cualquier servidor MCP. El permiso OAuth lo hace Hermes (PKCE, registro dinámico, refresh) a través de su dashboard en loopback (`dev.ivanmendoza.hermes-dashboard`, token en `~/.mack/hermes-dashboard.token`). El proveedor regresa a `<appUrl>/oauth/mcp/callback/<nombre>`, los tokens quedan en `~/.hermes/profiles/<bot>/mcp-tokens/` (0600) y Mack reinicia el gateway para que el bot vea las tools nuevas. Riesgo conocido: la terminal de un bot puede leer esos archivos, así que no le dejes terminal a un bot con apps sensibles si no la necesita.
 - "¿Qué pasó hoy?" → skill `mack-checkin`. Además, cada día a las 8:30 Mack revisa a todos los bots (caídos, presupuestos, rutinas, Factory, renovaciones) y te escribe solo si algo lo amerita. Se crea con `npm run mackctl -- checkin enable`.
 
 **CLI** (cliente ligero de la API; lee `~/.mack/.env`):
@@ -109,6 +110,8 @@ npm run mackctl -- build ~/repos/app "Agrega GET /ping que regrese pong, con tes
 | GET/POST | `/api/factory/jobs`, `/api/factory/jobs/:id` | trabajos del Factory |
 | GET | `/api/ledger/summary` | gasto del mes |
 | GET/POST/PATCH/DELETE | `/api/bots/:name/triggers[/:id]`, `…/:id/test` | triggers por evento de un bot |
+| GET/POST/DELETE | `/api/bots/:name/connections[/:server]`, `…/:server/connect`, `…/flows/:id`, `/api/connections/catalog` | conexiones MCP con OAuth de un bot |
+| GET | `/oauth/mcp/callback/:server` | **sin token**: regreso del proveedor OAuth; Hermes lo valida por `state` |
 | POST | `/hooks/:id` | **público**: entrega de eventos, autenticada con el secreto del trigger (Bearer o firma de GitHub) |
 | GET / POST | `/api/checkin[?since=]`, `/api/checkin/enable` | hechos del check-in / crea la rutina diaria de Mack |
 | PUT/DELETE | `/api/ledger/subscriptions[/:id]` | suscripciones |

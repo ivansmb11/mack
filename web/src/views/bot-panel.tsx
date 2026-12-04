@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, Loader2, MoreHorizontal, Pause, Play, Plus, Trash2, X, Zap } from "lucide-react";
+import { Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, KeyRound, Loader2, MoreHorizontal, Pause, Play, Plug, Plus, Search, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { LookPicker } from "@/components/look-picker";
@@ -25,13 +25,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { useAgentAction, useBotProfile, useHealth, useRoutineMutations, useRoutineRuns, useRoutines, useTriggerMutations, useTriggers, useUpdateBot } from "@/hooks/queries";
+import { useAgentAction, useBotProfile, useConnectionCatalog, useConnectionMutations, useConnections, useHealth, useRoutineMutations, useRoutineRuns, useRoutines, useTriggerMutations, useTriggers, useUpdateBot } from "@/hooks/queries";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { formatAgo, formatTokens, formatUsd } from "@/lib/format";
-import type { BotProfile, Routine, Trigger, TriggerKind } from "@/lib/types";
+import type { BotProfile, CatalogEntry, Connection, Routine, Trigger, TriggerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
-export type PanelTab = "perfil" | "rutinas" | "eventos";
+export type PanelTab = "perfil" | "rutinas" | "eventos" | "conexiones";
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -584,6 +585,151 @@ function TriggersTab({ bot }: { bot: string }) {
   );
 }
 
+const FLOW_POLL_MS = 2_000;
+const FLOW_TIMEOUT_MS = 5 * 60_000;
+
+function ConnectionItem({ bot, connection }: { bot: string; connection: Connection }) {
+  const { connect, remove, flow, refresh } = useConnectionMutations(bot);
+  const [waiting, setWaiting] = useState(false);
+
+  async function authorize() {
+    // Opened before the request so the browser treats it as a click, not a popup.
+    const tab = window.open("about:blank", "_blank");
+    const started = await connect.mutateAsync(connection.name).catch(() => null);
+    if (!started?.authorizationUrl) {
+      tab?.close();
+      if (started?.error) toast.error(started.error);
+      return;
+    }
+    if (tab) tab.location.href = started.authorizationUrl;
+    else window.location.href = started.authorizationUrl;
+    setWaiting(true);
+    const deadline = Date.now() + FLOW_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, FLOW_POLL_MS));
+      const status = await flow(started.flowId).catch(() => null);
+      if (!status || status.status === "authorization_required" || status.status === "pending") continue;
+      if (status.status === "approved")
+        toast.success(`${connection.name} conectado${status.tools?.length ? ` con ${status.tools.length} herramientas` : ""}. ${bot} las tiene en unos segundos.`);
+      else toast.error(status.error ?? "No se completó el permiso.");
+      break;
+    }
+    setWaiting(false);
+    refresh();
+  }
+
+  return (
+    <li className="bg-card flex items-start gap-3 rounded-lg border p-3">
+      <Plug className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 font-medium">
+          <span className="truncate">{connection.name}</span>
+          {connection.auth === "oauth" && (
+            <Badge variant={connection.connected ? "secondary" : "outline"}>{connection.connected ? "Conectado" : "Falta permiso"}</Badge>
+          )}
+        </p>
+        {connection.url && <p className="text-muted-foreground truncate font-mono text-[12px]">{connection.url}</p>}
+      </div>
+      {connection.auth === "oauth" && (
+        <Button size="sm" variant={connection.connected ? "ghost" : "default"} onClick={authorize} disabled={waiting || connect.isPending}>
+          {waiting ? <Loader2 className="animate-spin" /> : <KeyRound />}
+          {waiting ? "Esperando permiso" : connection.connected ? "Reconectar" : "Conectar"}
+        </Button>
+      )}
+      <Button variant="ghost" size="icon" className="size-8" onClick={() => remove.mutate(connection.name)} aria-label={`Quitar ${connection.name}`}>
+        <Trash2 />
+      </Button>
+    </li>
+  );
+}
+
+function NewConnection({ bot, onDone }: { bot: string; onDone: () => void }) {
+  const { add } = useConnectionMutations(bot);
+  const catalog = useConnectionCatalog(true);
+  const [query, setQuery] = useState("");
+  const [custom, setCustom] = useState({ name: "", url: "" });
+  const matches = (catalog.data ?? []).filter((e) => `${e.name} ${e.description}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8);
+
+  const pick = (e: CatalogEntry) => add.mutate({ name: e.name, url: e.url, auth: e.auth === "oauth" ? "oauth" : "none" }, { onSuccess: onDone });
+  function submitCustom(e: FormEvent) {
+    e.preventDefault();
+    add.mutate({ name: custom.name.trim(), url: custom.url.trim(), auth: "oauth" }, { onSuccess: onDone });
+  }
+
+  return (
+    <div className="bg-card space-y-4 rounded-lg border p-4">
+      <div className="flex items-center justify-between">
+        <p className="font-medium">Nueva conexión</p>
+        <Button type="button" variant="ghost" size="icon" className="size-7" onClick={onDone} aria-label="Cancelar">
+          <X />
+        </Button>
+      </div>
+      <div className="relative">
+        <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Linear, Notion, Asana…" className="pl-8" aria-label="Buscar servicio" />
+      </div>
+      {catalog.isLoading ? (
+        <Skeleton className="h-24" />
+      ) : catalog.isError ? (
+        <p className="text-destructive text-sm">{catalog.error.message}</p>
+      ) : (
+        <ul className="space-y-1">
+          {matches.map((e) => (
+            <li key={e.name}>
+              <button type="button" onClick={() => pick(e)} disabled={add.isPending} className="hover:bg-muted w-full rounded-md px-2 py-1.5 text-left">
+                <p className="text-sm font-medium">{e.name}</p>
+                <p className="text-muted-foreground line-clamp-1 text-xs">{e.description}</p>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={submitCustom} className="space-y-2 border-t pt-3">
+        <p className="text-muted-foreground text-xs">¿No está? Pega la URL del servidor MCP remoto.</p>
+        <div className="grid grid-cols-[8rem_1fr] gap-2">
+          <Input value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} placeholder="nombre" aria-label="Nombre de la conexión" />
+          <Input value={custom.url} onChange={(e) => setCustom({ ...custom, url: e.target.value })} placeholder="https://…/mcp" className="font-mono text-[13px]" aria-label="URL del servidor MCP" />
+        </div>
+        <Button type="submit" variant="secondary" className="w-full" disabled={!custom.name.trim() || !custom.url.trim() || add.isPending}>
+          {add.isPending && <Loader2 className="animate-spin" />}
+          Agregar
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+function ConnectionsTab({ bot }: { bot: string }) {
+  const connections = useConnections(bot);
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className="space-y-4">
+      <p className="text-muted-foreground text-sm">
+        Apps que {bot} puede usar con tu permiso. Los tokens se quedan en su perfil en esta Mac y el modelo nunca los ve; cada bot pide su propio permiso.
+      </p>
+      {adding ? (
+        <NewConnection bot={bot} onDone={() => setAdding(false)} />
+      ) : (
+        <Button variant="secondary" className="w-full" onClick={() => setAdding(true)}>
+          <Plus />
+          Nueva conexión
+        </Button>
+      )}
+      {connections.isLoading ? (
+        <Skeleton className="h-16" />
+      ) : connections.isError ? (
+        <p className="text-destructive text-sm">{connections.error.message}</p>
+      ) : (
+        <ul className="space-y-2">
+          {connections.data?.map((c) => (
+            <ConnectionItem key={c.name} bot={bot} connection={c} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; onTabChange: (t: PanelTab | null) => void }) {
   const profile = useBotProfile(name);
   return (
@@ -593,6 +739,7 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
           <TabsTrigger value="perfil">Perfil</TabsTrigger>
           <TabsTrigger value="rutinas">Rutinas</TabsTrigger>
           <TabsTrigger value="eventos">Eventos</TabsTrigger>
+          <TabsTrigger value="conexiones">Conexiones</TabsTrigger>
         </TabsList>
         <Button variant="ghost" size="icon" className="ml-auto" onClick={() => onTabChange(null)} aria-label="Cerrar panel">
           <X />
@@ -607,6 +754,9 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
         </TabsContent>
         <TabsContent value="eventos">
           <TriggersTab key={name} bot={name} />
+        </TabsContent>
+        <TabsContent value="conexiones">
+          <ConnectionsTab key={name} bot={name} />
         </TabsContent>
       </div>
     </Tabs>

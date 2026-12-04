@@ -168,6 +168,29 @@ export interface Routine {
   lastError: string | null;
 }
 
+export interface Connection {
+  name: string;
+  url: string | null;
+  auth: string;
+  enabled: boolean;
+  connected: boolean;
+}
+
+export interface CatalogEntry {
+  name: string;
+  description: string;
+  url: string;
+  auth: string;
+}
+
+export interface ConnectionFlow {
+  flowId: string;
+  status: string;
+  authorizationUrl?: string;
+  tools?: { name: string; description?: string }[];
+  error?: string;
+}
+
 export type TriggerKind = "webhook" | "github";
 
 export interface Trigger {

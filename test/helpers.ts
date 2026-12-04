@@ -50,6 +50,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       home: join(root, "hermes"),
       orchestrator: "mack",
       apiUrl: "http://127.0.0.1:8642",
+      dashboardUrl: "http://127.0.0.1:9119",
       inheritEnv: ["ANTHROPIC_API_KEY"],
     },
     dataDir: root,
