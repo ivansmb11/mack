@@ -29,7 +29,7 @@ export class MatrixService {
     return route(task, await this.dsas.list());
   }
 
-  async dispatch(req: DispatchRequest): Promise<DispatchResult> {
+  async dispatch(req: DispatchRequest, source = "matrix"): Promise<DispatchResult> {
     const name = req.agent ?? (await this.route(req.task)).agent;
     if (!name) return { agent: "", status: "out_of_domain", content: "Ningún DSA cubre esta tarea." };
     const agent = await this.dsas.get(name);
@@ -50,7 +50,7 @@ export class MatrixService {
     if (!res.ok) return { agent: agent.name, status: "error", content: `HTTP ${res.status}: ${await res.text()}` };
 
     const body = (await res.json()) as { choices: { message: { content: string } }[]; usage?: Usage };
-    if (body.usage) await this.ledger.record(agent.name, agent.model, body.usage, "matrix");
+    if (body.usage) await this.ledger.record(agent.name, agent.model, body.usage, source);
     const content = body.choices[0]?.message.content ?? "";
     return {
       agent: agent.name,

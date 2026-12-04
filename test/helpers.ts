@@ -91,7 +91,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     .overrideProvider(AGENT_RUNNER).useValue(opts.runner ?? (async () => ({ commits: [], completed: true, output: "" })))
     .compile();
 
-  const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>()) as NestExpressApplication;
+  const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true })) as NestExpressApplication;
   await app.init();
   const http = request(app.getHttpServer());
   const auth = { authorization: `Bearer ${TOKEN}` };

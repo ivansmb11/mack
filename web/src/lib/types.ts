@@ -160,6 +160,29 @@ export interface Routine {
   lastError: string | null;
 }
 
+export type TriggerKind = "webhook" | "github";
+
+export interface Trigger {
+  id: string;
+  agent: string;
+  name: string;
+  kind: TriggerKind;
+  instructions: string;
+  githubEvents: string[];
+  enabled: boolean;
+  url: string;
+  secret: string;
+  createdAt: string;
+  lastFiredAt: string | null;
+}
+
+export interface TriggerInput {
+  name: string;
+  kind: TriggerKind;
+  instructions: string;
+  githubEvents: string[];
+}
+
 export interface RoutineRun {
   id: string;
   at: string;

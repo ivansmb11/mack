@@ -84,6 +84,8 @@ El script se puede volver a correr sin problema. Hace esto:
 - "Crea un agente para mis viajes" → skill `mack-dsa`.
 - "Agrega login con passkeys a ~/repos/app" → `dev` redacta el spec y los tickets, y luego la skill `mack-factory` encola un trabajo por ticket.
 - "¿Cuánto llevo gastado este mes?" → skill `mack-ledger`.
+- "Avísame cuando abran un PR en mack" → skill `mack-triggers`: crea un trigger que despierta al bot con cada evento (GitHub o cualquier webhook), descarta las entregas repetidas, junta las ráfagas en un solo turno y solo te escribe si amerita. También se crean en el panel del bot, pestaña **Eventos**. Para que GitHub llegue, `/hooks` tiene que ser público (p. ej. `tailscale funnel`); el resto de Mack puede seguir privado.
+- "¿Qué pasó hoy?" → skill `mack-checkin`. Además, cada día a las 8:30 Mack revisa a todos los bots (caídos, presupuestos, rutinas, Factory, renovaciones) y te escribe solo si algo lo amerita. Se crea con `npm run mackctl -- checkin enable`.
 
 **CLI** (cliente ligero de la API; lee `~/.mack/.env`):
 ```bash
@@ -106,6 +108,9 @@ npm run mackctl -- build ~/repos/app "Agrega GET /ping que regrese pong, con tes
 | POST | `/api/matrix/route` · `/dispatch` · `/fanout` | orquestación |
 | GET/POST | `/api/factory/jobs`, `/api/factory/jobs/:id` | trabajos del Factory |
 | GET | `/api/ledger/summary` | gasto del mes |
+| GET/POST/PATCH/DELETE | `/api/bots/:name/triggers[/:id]`, `…/:id/test` | triggers por evento de un bot |
+| POST | `/hooks/:id` | **público**: entrega de eventos, autenticada con el secreto del trigger (Bearer o firma de GitHub) |
+| GET / POST | `/api/checkin[?since=]`, `/api/checkin/enable` | hechos del check-in / crea la rutina diaria de Mack |
 | PUT/DELETE | `/api/ledger/subscriptions[/:id]` | suscripciones |
 | PUT | `/api/ledger/budgets/:agent` | presupuesto (`402` cuando se excede) |
 | * | `/v1/*` | proxy OpenAI-compatible hacia Mack |

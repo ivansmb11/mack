@@ -117,6 +117,7 @@ if ! grep -q '^TELEGRAM_BOT_TOKEN=' "$HOME/.hermes/profiles/mack/.env" 2>/dev/nu
   # Under the multiplexer this only stores the bot credentials; the host gateway picks them up.
   if [[ "${tg:-y}" =~ ^[Yy]$ ]]; then hermes -p mack setup gateway; fi
 fi
+(cd "$ROOT" && node dist/cli.js checkin enable >/dev/null) || echo "No pude crear el check-in diario; córrelo luego con: npm run mackctl -- checkin enable"
 
 step "Acceso remoto"
 echo "  1) Tailscale (privado, recomendado): https://<este-mac>.<tu-tailnet>.ts.net"
@@ -135,6 +136,8 @@ if [[ "${expose:-1}" == "2" ]]; then
 else
   TAILSCALE="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
   "$TAILSCALE" serve --bg "$PORT"
+  # Funnel is per port: publishing /hooks on 443 would expose the dashboard too, so event senders get their own port.
+  "$TAILSCALE" funnel --bg --https=8443 --set-path /hooks "http://127.0.0.1:$PORT/hooks"
   URL="$("$TAILSCALE" serve status --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const w=Object.keys(JSON.parse(d).Web||{})[0]||"";console.log("https://"+w.replace(/:443$/,""))})')"
 fi
 

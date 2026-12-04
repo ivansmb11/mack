@@ -19,7 +19,7 @@ export function configureApp(app: NestExpressApplication): INestApplication {
 
 if (import.meta.main) {
   const { server, domain } = loadConfig();
-  const app = configureApp(await NestFactory.create<NestExpressApplication>(AppModule));
+  const app = configureApp(await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true }));
   await app.listen(server.port, server.host);
   console.log(`mack control plane on http://${server.host}:${server.port} → https://${domain}`);
 }

@@ -90,6 +90,71 @@ server.registerTool(
 );
 
 server.registerTool(
+  "checkin_digest",
+  {
+    description:
+      "Hechos para el check-in de Mack desde `since` (por defecto, las últimas 24 h): bots caídos, presupuestos arriba del 80 %, " +
+      "resultados y fallas de rutinas de cada bot, trabajos del Factory terminados y en cola, y suscripciones que renuevan en 3 días o menos.",
+    inputSchema: { since: z.string().optional().describe("Fecha ISO 8601; omítela para las últimas 24 h") },
+  },
+  async ({ since }) => asText(await api("GET", `/api/checkin${since ? `?since=${encodeURIComponent(since)}` : ""}`)),
+);
+
+server.registerTool(
+  "trigger_create",
+  {
+    description:
+      "Crea un trigger que despierta a un bot cuando llega un evento de fuera (webhook genérico o GitHub). " +
+      "Regresa la URL y el secreto que hay que configurar en el servicio que manda los eventos.",
+    inputSchema: {
+      agent: z.string().describe("Bot que despierta"),
+      name: z.string().describe("Nombre corto, p. ej. 'PRs de mack'"),
+      kind: z.enum(["webhook", "github"]).describe("github verifica la firma X-Hub-Signature-256; webhook pide Authorization: Bearer <secreto>"),
+      instructions: z.string().describe("Qué hace el bot con los eventos y cuándo avisarle a Iván"),
+      githubEvents: z.array(z.string()).optional().describe("Solo kind=github: eventos aceptados, p. ej. ['pull_request','issues']; vacío = todos"),
+    },
+  },
+  async ({ agent, ...input }) => asText(await api("POST", `/api/bots/${agent}/triggers`, input)),
+);
+
+server.registerTool(
+  "trigger_list",
+  { description: "Triggers de un bot con su URL, secreto, estado y última vez que se dispararon.", inputSchema: { agent: z.string() } },
+  async ({ agent }) => asText(await api("GET", `/api/bots/${agent}/triggers`)),
+);
+
+server.registerTool(
+  "trigger_update",
+  {
+    description: "Pausa, reactiva o edita un trigger.",
+    inputSchema: {
+      agent: z.string(),
+      id: z.string(),
+      enabled: z.boolean().optional(),
+      name: z.string().optional(),
+      instructions: z.string().optional(),
+      githubEvents: z.array(z.string()).optional(),
+    },
+  },
+  async ({ agent, id, ...patch }) => asText(await api("PATCH", `/api/bots/${agent}/triggers/${id}`, patch)),
+);
+
+server.registerTool(
+  "trigger_delete",
+  { description: "Borra un trigger; su URL deja de funcionar.", inputSchema: { agent: z.string(), id: z.string() } },
+  async ({ agent, id }) => asText(await api("DELETE", `/api/bots/${agent}/triggers/${id}`)),
+);
+
+server.registerTool(
+  "trigger_test",
+  {
+    description: "Manda un evento de prueba por el trigger; el bot lo procesa como uno real tras unos segundos y su respuesta sale en su chat.",
+    inputSchema: { agent: z.string(), id: z.string(), payload: z.unknown().describe("Cuerpo JSON del evento de prueba"), eventName: z.string().optional() },
+  },
+  async ({ agent, id, payload, eventName }) => asText(await api("POST", `/api/bots/${agent}/triggers/${id}/test`, { payload, eventName })),
+);
+
+server.registerTool(
   "ledger_summary",
   { description: "Gasto del mes: tokens y USD por agente, presupuestos, suscripciones y total." },
   async () => asText(await api("GET", "/api/ledger/summary")),

@@ -49,9 +49,15 @@ export function parseRunDocument(doc: string): { output: string; failed: boolean
   }
 
   answer = answer.trim();
-  const lines = answer.split("\n").map((l) => l.trim());
-  if (!answer || [answer, lines[0], lines.at(-1)!].some((l) => SILENCE.test(l))) return null;
+  if (isSilentReply(answer)) return null;
   return { output: answer, failed: false };
+}
+
+/** True when a bot chose to say nothing: an empty answer, or one whose whole text, first or last line is a silence marker. */
+export function isSilentReply(text: string): boolean {
+  const answer = text.trim();
+  const lines = answer.split("\n").map((l) => l.trim());
+  return !answer || [answer, lines[0], lines.at(-1)!].some((l) => SILENCE.test(l));
 }
 
 function readJobNames(profileDir: string): Map<string, string> {

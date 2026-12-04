@@ -9,9 +9,9 @@ afterEach(() => t?.app.close());
 
 describe("route", () => {
   const agents = [
-    { name: "finanzas", kind: "dsa" as const, domains: ["gastos", "factura", "sat", "estado de cuenta"] },
-    { name: "dev", kind: "dsa" as const, domains: ["bug", "typescript", "factura"] },
-    { name: "mack", kind: "orchestrator" as const, domains: ["gastos"] },
+    { name: "finanzas", kind: "dsa" as const, domains: ["gastos", "factura", "sat", "estado de cuenta"], createdAt: new Date("2026-01-02") },
+    { name: "dev", kind: "dsa" as const, domains: ["bug", "typescript", "factura"], createdAt: new Date("2026-01-01") },
+    { name: "mack", kind: "orchestrator" as const, domains: ["gastos"], createdAt: new Date("2026-01-01") },
   ];
 
   it("matches domains accent- and case-insensitively, phrases weigh double, ignores the orchestrator", () => {
@@ -19,6 +19,10 @@ describe("route", () => {
     expect(route("Hay un bug en el código TypeScript", agents).agent).toBe("dev");
     expect(route("¿Qué opinas del clima?", agents).agent).toBeNull();
     expect(route("Descarga la factura del SAT", agents).candidates.map((c) => c.agent)).toEqual(["finanzas", "dev"]);
+  });
+
+  it("breaks ties in favor of the oldest DSA, whatever its name", () => {
+    expect(route("Manda la factura", agents).candidates.map((c) => c.agent)).toEqual(["dev", "finanzas"]);
   });
 });
 

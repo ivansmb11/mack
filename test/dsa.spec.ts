@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { DsaService } from "../src/dsa/dsa.service.js";
+import { DSA_CONTRACT, DsaService, withCurrentContract } from "../src/dsa/dsa.service.js";
 import { readEnvFile } from "../src/hermes/hermes.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { createTestApp, dsaSpec } from "./helpers.js";
@@ -98,5 +98,30 @@ describe("DSA creation", () => {
     expect((await t.api.delete("/api/agents/finanzas")).status).toBe(204);
     expect(await t.get<DsaService>(DsaService).get("finanzas")).toBeNull();
     expect(await t.get<PrismaService>(PrismaService).budget.count()).toBe(0);
+  });
+});
+
+describe("DSA contract", () => {
+  const oldSoul = "# Finanzas\nNunca mueves dinero.\n\n## Cómo trabajas en Mack\n- Contrato viejo.\n";
+
+  it("swaps an outdated contract for the current one and leaves the bot's own rules alone", () => {
+    const soul = withCurrentContract(oldSoul);
+    expect(soul).toContain("Nunca mueves dinero.");
+    expect(soul).not.toContain("Contrato viejo.");
+    expect(soul.match(/## Cómo trabajas en Mack/g)).toHaveLength(1);
+    expect(soul).toContain(DSA_CONTRACT.trim());
+    expect(withCurrentContract(soul)).toBe(soul);
+  });
+
+  it("brings existing DSAs up to the current contract without touching Mack", async () => {
+    t = await createTestApp();
+    await t.api.post("/api/agents", dsaSpec());
+    const soulPath = join(t.hermes.profileDir("finanzas"), "SOUL.md");
+    writeFileSync(soulPath, oldSoul);
+
+    const dsas = t.app.get(DsaService);
+    expect(await dsas.syncContracts()).toEqual(["finanzas"]);
+    expect(readFileSync(soulPath, "utf8")).toContain(DSA_CONTRACT.trim());
+    expect(await dsas.syncContracts()).toEqual([]);
   });
 });

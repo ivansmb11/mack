@@ -23,6 +23,8 @@ import type {
   LedgerSummary,
   RouteDecision,
   Subscription,
+  Trigger,
+  TriggerInput,
 } from "@/lib/types";
 
 type Look = { avatar: string; color: string };
@@ -33,6 +35,7 @@ export const keys = {
   messages: (name: string) => ["bots", name, "messages"],
   routines: (name: string) => ["bots", name, "routines"],
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
+  triggers: (name: string) => ["bots", name, "triggers"],
   groups: ["groups"],
   groupMessages: (id: string) => ["groups", id, "messages"],
   agents: ["agents"],
@@ -258,6 +261,36 @@ export function useRoutineMutations(name: string) {
     remove: useMutation({
       mutationFn: (id: string) => del(`/api/bots/${name}/routines/${id}`),
       onSuccess: () => (toast.success("Rutina eliminada."), refresh()),
+      onError: fail,
+    }),
+  };
+}
+
+export const useTriggers = (name: string) =>
+  useQuery({ queryKey: keys.triggers(name), queryFn: () => api<Trigger[]>(`/api/bots/${name}/triggers`) });
+
+export function useTriggerMutations(name: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.triggers(name) });
+  return {
+    create: useMutation({
+      mutationFn: (t: TriggerInput) => post<Trigger>(`/api/bots/${name}/triggers`, t),
+      onSuccess: (t) => (toast.success(`Trigger "${t.name}" creado. Copia su URL y su secreto.`), refresh()),
+      onError: fail,
+    }),
+    toggle: useMutation({
+      mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => patch<Trigger>(`/api/bots/${name}/triggers/${id}`, { enabled }),
+      onSuccess: refresh,
+      onError: fail,
+    }),
+    test: useMutation({
+      mutationFn: (id: string) => post(`/api/bots/${name}/triggers/${id}/test`, { payload: { prueba: true, mensaje: "Evento de prueba desde el dashboard" } }),
+      onSuccess: () => toast.success(`Evento enviado. ${name} lo procesa en unos segundos; si amerita, contesta en el chat.`),
+      onError: fail,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => del(`/api/bots/${name}/triggers/${id}`),
+      onSuccess: () => (toast.success("Trigger eliminado; su URL ya no funciona."), refresh()),
       onError: fail,
     }),
   };

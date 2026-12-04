@@ -220,6 +220,8 @@ export function BotChatView({ name }: { name: string }) {
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const streaming = live !== null && !live.error;
+  const currentTurn = useRef<Promise<void>>(Promise.resolve());
+  const liveRunId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     setLive(null);
@@ -262,18 +264,34 @@ export function BotChatView({ name }: { name: string }) {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.data, live]);
 
+  /** Iván's new message outranks the bot's current turn, as with a colleague: stop it, then send. */
+  async function interruptCurrentTurn() {
+    await stop();
+    await currentTurn.current;
+    await qc.invalidateQueries({ queryKey: keys.messages(name) });
+  }
+
   async function send(text: string) {
     const message = text.trim();
     const attachments = pending;
-    if ((!message && !attachments.length) || streaming) return;
+    if (!message && !attachments.length) return;
     setDraft("");
     setPending([]);
-    let turn: LiveTurn = { user: message, attachments, reply: "", tools: [], historyCount: messages.data?.length ?? 0 };
+    if (streaming) await interruptCurrentTurn();
+    const turnDone = stream(message, attachments);
+    currentTurn.current = turnDone;
+    await turnDone;
+  }
+
+  async function stream(message: string, attachments: PendingAttachment[]) {
+    let turn: LiveTurn = { user: message, attachments, reply: "", tools: [], historyCount: qc.getQueryData<ChatMessage[]>(keys.messages(name))?.length ?? 0 };
     setLive(turn);
+    liveRunId.current = undefined;
     try {
       const body = { message, attachments: attachments.map(({ name, type, data }) => ({ name, type, data })) };
       for await (const { event, data } of postSse(`/api/bots/${name}/chat`, body)) {
         turn = applyEvent(turn, event, data);
+        liveRunId.current = turn.runId;
         setLive(turn);
       }
       if (turn.error) return;
@@ -287,8 +305,9 @@ export function BotChatView({ name }: { name: string }) {
   }
 
   async function stop() {
-    if (!live?.runId) return;
-    await post(`/api/bots/${name}/runs/${live.runId}/stop`).catch((err: Error) => toast.error(err.message));
+    const runId = liveRunId.current;
+    if (!runId) return;
+    await post(`/api/bots/${name}/runs/${runId}/stop`).catch((err: Error) => toast.error(err.message));
   }
 
   const onSubmit = (e: FormEvent) => {
@@ -381,7 +400,7 @@ export function BotChatView({ name }: { name: string }) {
                     {newDay && <DaySeparator iso={m.at} />}
                     <li className={cn("flex flex-col gap-1.5", messageGap(newDay, sameAuthor))}>
                       {m.role === "routine" ? (
-                        <RoutinePost message={m} onOpenRoutines={() => setPanel("rutinas")} />
+                        <RoutinePost message={m} onOpenRoutines={() => setPanel(m.routine?.id.startsWith("trigger:") ? "eventos" : "rutinas")} />
                       ) : (
                         <>
                           {m.role === "assistant" && <ToolsUsed tools={m.toolsUsed} />}
@@ -455,12 +474,12 @@ export function BotChatView({ name }: { name: string }) {
               className="max-h-48 min-h-10 flex-1 resize-none border-0 bg-transparent px-0 py-2.5 shadow-none focus-visible:shadow-none dark:bg-transparent"
               aria-label={`Mensaje para ${name}`}
             />
-            {streaming ? (
+            {streaming && !draft.trim() && !pending.length ? (
               <Button type="button" size="icon" variant="secondary" className="rounded-full" onClick={stop} disabled={!live?.runId} aria-label="Detener">
                 <Square />
               </Button>
             ) : (
-              <Button type="submit" size="icon" className="rounded-full" disabled={!draft.trim() && !pending.length} aria-label="Enviar">
+              <Button type="submit" size="icon" className="rounded-full" disabled={!draft.trim() && !pending.length} aria-label={streaming ? "Interrumpir y enviar" : "Enviar"} title={streaming ? "Detiene lo que está haciendo y le manda esto" : undefined}>
                 <ArrowUp />
               </Button>
             )}

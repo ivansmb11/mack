@@ -12,6 +12,8 @@ const PriceSchema = z.object({ inputPerMTok: z.number(), outputPerMTok: z.number
 
 const ConfigSchema = z.object({
   domain: z.string(),
+  /** Base URL outside services use to reach /hooks; defaults to https://<domain>. */
+  publicUrl: z.string().url().optional(),
   server: z.object({ host: z.string(), port: z.number().int() }),
   hermes: z.object({
     bin: z.string(),

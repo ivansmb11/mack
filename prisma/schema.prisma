@@ -30,6 +30,7 @@ model Agent {
   threadId    String?
   createdAt   DateTime  @default(now())
   budget      Budget?
+  triggers    Trigger[]
 }
 
 model Budget {
@@ -139,4 +140,70 @@ model GroupMessage {
   createdAt DateTime @default(now())
 
   @@index([groupId, id])
+}
+
+enum TriggerKind {
+  /// Any service that can POST JSON with `Authorization: Bearer <secret>`.
+  webhook
+  /// GitHub webhooks, signed with X-Hub-Signature-256.
+  github
+}
+
+/// An outside event source that wakes one bot, as Grok Bot's routine triggers do.
+model Trigger {
+  id           String         @id
+  agent        String
+  bot          Agent          @relation(fields: [agent], references: [name], onDelete: Cascade)
+  name         String
+  kind         TriggerKind
+  secret       String
+  /// What the bot should do with the events; it decides whether Iván needs to hear about them.
+  instructions String
+  /// GitHub event names to accept (X-GitHub-Event); empty accepts all.
+  githubEvents Json           @default("[]")
+  enabled      Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  lastFiredAt  DateTime?
+  events       TriggerEvent[]
+  runs         TriggerRun[]
+}
+
+enum TriggerEventStatus {
+  pending
+  firing
+  fired
+  ignored
+  failed
+}
+
+model TriggerEvent {
+  id         Int                @id @default(autoincrement())
+  triggerId  String
+  trigger    Trigger            @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+  /// Delivery id from the sender, or a hash of the body: a retried delivery is stored once.
+  dedupeKey  String
+  /// Sender's event name (GitHub's X-GitHub-Event), when it has one.
+  eventName  String?
+  payload    String
+  status     TriggerEventStatus @default(pending)
+  runId      Int?
+  receivedAt DateTime           @default(now())
+
+  @@unique([triggerId, dedupeKey])
+  @@index([triggerId, status])
+}
+
+/// One bot turn over a batch of events; silent runs are kept for the record but never shown in chat.
+model TriggerRun {
+  id        Int      @id @default(autoincrement())
+  triggerId String
+  trigger   Trigger  @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+  agent     String
+  events    Int
+  output    String
+  silent    Boolean
+  failed    Boolean
+  at        DateTime @default(now())
+
+  @@index([agent, at])
 }

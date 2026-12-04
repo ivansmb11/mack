@@ -15,7 +15,8 @@ const USAGE = `mackctl <command>   (habla con el control plane en $MACK_URL)
   dispatch "<tarea>" [--agent nombre]      Ejecuta la tarea vía Matrix
   build <repo> "<tarea>" [--workflow implement|implement-review] [--branch b]
                                            Encola un trabajo en el Factory (Sandcastle)
-  jobs [id]                                Trabajos del Factory`;
+  jobs [id]                                Trabajos del Factory
+  checkin [enable]                         Resumen del check-in de Mack, o crea su rutina diaria`;
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -60,6 +61,7 @@ const run: Record<string, () => Promise<unknown>> = {
       ...(values.branch && { branch: values.branch }),
     }),
   jobs: () => api("GET", args[0] ? `/api/factory/jobs/${args[0]}` : "/api/factory/jobs"),
+  checkin: () => (args[0] === "enable" ? api("POST", "/api/checkin/enable", {}) : api("GET", "/api/checkin")),
 };
 
 const handler = run[command];

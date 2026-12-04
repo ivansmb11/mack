@@ -1,4 +1,6 @@
 domain: mack.ivanmendoza.dev
+# Where GitHub and other senders reach /hooks/<id>: Tailscale Funnel publishes only /hooks on :8443; the dashboard stays tailnet-only on :443.
+publicUrl: https://ivans-mac-mini.tailc40e30.ts.net:8443
 
 server:
   host: 127.0.0.1
