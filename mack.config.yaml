@@ -52,3 +52,13 @@ factory:
 # Fill in from each provider's pricing page, keyed by model id:
 #   <model-id>: { inputPerMTok: <usd>, outputPerMTok: <usd> }
 pricing: {}
+
+# Auto-review and isolation for every bot's Hermes profile.
+guardrails:
+  # Reviews commands Hermes flags as dangerous before anyone asks Iván.
+  reviewModel: claude-haiku-5-5
+  # A bot set to computer "sandbox" runs its terminal, files and browser in its own container (Colima).
+  sandbox:
+    image: nousresearch/hermes-sandbox:desktop
+    cpus: 1
+    memoryMb: 1536

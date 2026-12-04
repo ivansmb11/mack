@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { ConnectionsService } from "../src/connections/connections.service.js";
+import { GatewayReloader } from "../src/hermes/gateway-reloader.js";
 import { createTestApp, dsaSpec } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
@@ -74,7 +75,7 @@ describe("Connections", () => {
     expect(page.text).toContain("/#/bot/dev");
     const relayed = dash.calls.find((c) => c.url.includes("/oauth/callback/"))!;
     expect(new URL(relayed.url).search).toBe("?code=c1&state=s1");
-    await connections.flushReload();
+    await t.app.get(GatewayReloader).flush();
     expect(t.hermes.gatewayRestarts).toBe(1);
 
     expect((await t.api.get("/api/bots/dev/connections/flows/flow-1")).body).toMatchObject({ status: "approved", tools: [{ name: "list_issues" }] });
@@ -100,7 +101,7 @@ describe("Connections", () => {
     expect((await t.api.delete("/api/bots/dev/connections/linear")).status).toBe(204);
     expect(existsSync(join(tokens, "linear.json"))).toBe(false);
     expect(existsSync(join(tokens, "linear.client.json"))).toBe(false);
-    await connections.flushReload();
+    await t.app.get(GatewayReloader).flush();
     expect(t.hermes.gatewayRestarts).toBe(1);
   });
 

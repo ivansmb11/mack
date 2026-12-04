@@ -28,6 +28,8 @@ model Agent {
   avatar      String    @default("")
   /// The Hermes session that holds the bot's one continuous chat with Iván.
   threadId    String?
+  /// Where the bot's terminal, files and browser run: "mac" or "sandbox" (its own Docker container).
+  computer    String    @default("mac")
   createdAt   DateTime  @default(now())
   budget      Budget?
   triggers    Trigger[]

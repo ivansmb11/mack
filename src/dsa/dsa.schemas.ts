@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { AVATAR_IDS } from "./avatars.js";
+import { COMPUTERS } from "./guardrails.js";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -21,6 +22,8 @@ export const AgentSpecSchema = z.object({
   soul: z.string().min(20),
   color: z.string().regex(HEX_COLOR).optional(),
   avatar: z.enum(AVATAR_IDS).optional(),
+  /** DSAs get their own container unless they need something only the Mac has; Mack stays on the Mac. */
+  computer: z.enum(COMPUTERS).optional(),
 });
 
 export type AgentSpec = z.output<typeof AgentSpecSchema>;
@@ -40,6 +43,7 @@ export const AgentPatchSchema = z
     color: z.string().regex(HEX_COLOR).or(z.literal("")),
     avatar: z.enum(AVATAR_IDS).or(z.literal("")),
     model: z.object({ provider: z.string().min(1), default: z.string().min(1) }),
+    computer: z.enum(COMPUTERS),
   })
   .partial();
 

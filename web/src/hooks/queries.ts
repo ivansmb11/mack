@@ -228,7 +228,7 @@ export const useGroups = () => useQuery({ queryKey: keys.groups, queryFn: () => 
 export const useGroupMessages = (id: string) =>
   useQuery({ queryKey: keys.groupMessages(id), queryFn: () => api<GroupMessage[]>(`/api/groups/${id}/messages`) });
 
-export type BotPatch = Partial<{ description: string; domains: string[]; instructions: string; color: string; avatar: string; model: { provider: string; default: string } }>;
+export type BotPatch = Partial<{ description: string; domains: string[]; instructions: string; color: string; avatar: string; model: { provider: string; default: string }; computer: Agent["computer"] }>;
 
 export function useUpdateBot(name: string) {
   const qc = useQueryClient();
@@ -236,7 +236,8 @@ export function useUpdateBot(name: string) {
     mutationFn: (p: BotPatch) => patch<Agent>(`/api/bots/${name}`, p),
     onSuccess: (_, p) => {
       const onlyLook = Object.keys(p).every((k) => k === "avatar" || k === "color");
-      if (!onlyLook) toast.success(`${name} actualizado. Lo aplica desde su siguiente mensaje.`);
+      if ("computer" in p) toast.success(`${name} se cambia de computadora en cuanto termine lo que esté haciendo.`);
+      else if (!onlyLook) toast.success(`${name} actualizado. Lo aplica desde su siguiente mensaje.`);
       qc.invalidateQueries({ queryKey: keys.bots });
       qc.invalidateQueries({ queryKey: keys.bot(name) });
     },

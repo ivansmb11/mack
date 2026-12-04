@@ -48,13 +48,13 @@ describe("DSA creation", () => {
     t = await createTestApp();
     const dir = t.hermes.profileDir("viajes");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "config.yaml"), "terminal:\n  backend: local\nmodel:\n  provider: openrouter\n  base_url: x\n");
+    writeFileSync(join(dir, "config.yaml"), "terminal:\n  timeout: 99\nmodel:\n  provider: openrouter\n  base_url: x\n");
 
     const yaml = `name: viajes\ndescription: Planeación de viajes\ndomains: [vuelo, hotel]\nmodel: {provider: anthropic, default: claude-sonnet-5-5}\nsoul: "Eres el DSA de viajes de Iván."\n`;
     expect((await t.api.post("/api/agents", yaml, "application/yaml")).status).toBe(201);
 
     const config = parse(readFileSync(join(dir, "config.yaml"), "utf8"));
-    expect(config.terminal.backend).toBe("local");
+    expect(config.terminal.timeout).toBe(99);
     expect(config.model).toEqual({ provider: "anthropic", default: "claude-sonnet-5-5", base_url: "x" });
   });
 

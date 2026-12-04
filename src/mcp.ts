@@ -42,6 +42,10 @@ server.registerTool(
           .describe("Toolsets de Hermes que el DSA no puede usar (web, browser, terminal, file, code_execution, delegation, cronjob…). Todo lo demás viene encendido"),
         budget: z.object({ monthlyTokens: z.number().optional(), monthlyUsd: z.number().optional() }).optional(),
         soul: z.string(),
+        computer: z
+          .enum(["mac", "sandbox"])
+          .optional()
+          .describe("Dónde corren su terminal, archivos y navegador. Default sandbox: su propio contenedor. mac solo si necesita algo que solo hay en la Mac de Iván"),
         avatar: z
           .enum(AVATAR_IDS)
           .optional()
@@ -195,6 +199,17 @@ server.registerTool(
   "connection_remove",
   { description: "Quita una conexión de un bot y borra sus tokens.", inputSchema: { agent: z.string(), name: z.string() } },
   async ({ agent, name }) => asText(await api("DELETE", `/api/bots/${agent}/connections/${name}`)),
+);
+
+server.registerTool(
+  "dsa_set_computer",
+  {
+    description:
+      "Mueve la terminal, archivos y navegador de un bot entre su propio contenedor (sandbox) y la Mac de Iván (mac). " +
+      "El cambio aplica cuando Hermes esté libre; ningún turno se interrumpe.",
+    inputSchema: { agent: z.string(), computer: z.enum(["mac", "sandbox"]) },
+  },
+  async ({ agent, computer }) => asText(await api("PATCH", `/api/bots/${agent}`, { computer })),
 );
 
 server.registerTool(

@@ -35,6 +35,18 @@ const ConfigSchema = z.object({
     skillPacks: z.array(z.string()).min(1),
     repoRoots: z.array(z.string().transform(expandHome)).min(1),
   }),
+  guardrails: z
+    .object({
+      reviewModel: z.string().default("claude-haiku-5-5"),
+      sandbox: z
+        .object({
+          image: z.string().default("nousresearch/hermes-sandbox:desktop"),
+          cpus: z.number().positive().default(1),
+          memoryMb: z.number().int().min(512).default(1536),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
   pricing: z.record(z.string(), PriceSchema).nullish().transform((p) => p ?? {}),
 });
 

@@ -96,6 +96,15 @@ env_set "$HOME/.hermes/.env" API_SERVER_KEY "$(openssl rand -hex 32)" --keep
 for profile_env in "$HOME"/.hermes/profiles/*/.env; do
   if [[ -f "$profile_env" ]]; then sed -i '' -E '/^API_SERVER_(ENABLED|HOST|PORT)=/d' "$profile_env"; fi
 done
+step "Computadora de los bots (VM de Colima propia, aparte de tu Docker)"
+mkdir -p "$DATA/bin"
+install -m 755 "$ROOT/infra/colima/bots-docker" "$DATA/bin/bots-docker"
+render "$ROOT/infra/launchd/dev.ivanmendoza.mack-bots-vm.plist.template" > "$LAUNCH_AGENTS/dev.ivanmendoza.mack-bots-vm.plist"
+"$ROOT/infra/colima/start-bots-vm.sh"
+reload_agent dev.ivanmendoza.mack-bots-vm
+env_set "$HOME/.hermes/.env" HERMES_DOCKER_BINARY "$DATA/bin/bots-docker"
+"$DATA/bin/bots-docker" pull nousresearch/hermes-sandbox:desktop
+
 hermes config set gateway.multiplex_profiles true
 hermes gateway install
 hermes gateway start || hermes gateway restart

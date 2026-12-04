@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConflictException, Inject, Injectable, NotFoundException, type OnApplicationBootstrap } from "@nestjs/common";
 import { parse } from "yaml";
@@ -7,6 +7,8 @@ import { MACK_TOKEN } from "../auth/token.guard.js";
 import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../config/config.js";
 import type { Agent, AgentKind, Prisma } from "../generated/prisma/client.js";
 import { HERMES, type Hermes, patchConfigYaml, readEnvFile, writeEnvFile } from "../hermes/hermes.js";
+import { GatewayReloader } from "../hermes/gateway-reloader.js";
+import { type Computer, computerConfig, reviewConfig } from "./guardrails.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { PacksService } from "../packs/packs.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -107,10 +109,42 @@ export class DsaService implements OnApplicationBootstrap {
     @Inject(HERMES) private readonly hermes: Hermes,
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
     @Inject(MACK_TOKEN) private readonly token: string,
+    private readonly reloader: GatewayReloader,
   ) {}
 
   async onApplicationBootstrap() {
     await this.syncContracts();
+    await this.syncGuardrails();
+  }
+
+  /** Writes the auto-review policy and each bot's computer into its config.yaml; returns the names it touched. */
+  async syncGuardrails(): Promise<string[]> {
+    const touched: string[] = [];
+    for (const agent of await this.list()) {
+      const path = join(this.hermes.profileDir(agent.name), "config.yaml");
+      if (!existsSync(path)) continue;
+      const before = readFileSync(path, "utf8");
+      patchConfigYaml(path, this.guardrails(agent.name, agent.computer as Computer));
+      if (readFileSync(path, "utf8") !== before) touched.push(agent.name);
+    }
+    return touched;
+  }
+
+  /** Moves a bot's terminal, files and browser between the Mac and its own container, once Hermes is idle. */
+  async setComputer(name: string, computer: Computer): Promise<AgentRecord> {
+    const agent = await this.require(name);
+    if (agent.computer === computer) return agent;
+    await this.prisma.agent.update({ where: { name }, data: { computer } });
+    patchConfigYaml(join(this.hermes.profileDir(name), "config.yaml"), this.guardrails(name, computer));
+    this.reloader.schedule(`computadora de ${name}`);
+    return this.require(name);
+  }
+
+  private guardrails(name: string, computer: Computer) {
+    const dir = this.hermes.profileDir(name);
+    // Docker would create a missing mount source as root, and the bot's files would be unreadable from the Mac.
+    if (computer === "sandbox") mkdirSync(join(dir, "workspace"), { recursive: true });
+    return { ...reviewConfig(this.config.guardrails), ...computerConfig(computer, dir, this.config.guardrails) };
   }
 
   /** Rewrites SOUL.md of every DSA whose contract is out of date; returns the names it touched. */
@@ -187,6 +221,7 @@ export class DsaService implements OnApplicationBootstrap {
     if (kind === "dsa" && spec.name === this.config.hermes.orchestrator)
       throw new ConflictException(`"${spec.name}" is reserved for the orchestrator`);
 
+    const computer = spec.computer ?? (kind === "dsa" ? "sandbox" : "mac");
     const packDirs = await Promise.all(this.packs.resolve(spec.packs).map((p) => this.packs.vendor(p)));
     await this.hermes.createProfile(spec.name);
     const dir = this.hermes.profileDir(spec.name);
@@ -197,6 +232,7 @@ export class DsaService implements OnApplicationBootstrap {
       skills: { external_dirs: [...packDirs, ...spec.skillDirs] },
       ...(spec.disabledToolsets.length ? { agent: { disabled_toolsets: spec.disabledToolsets } } : {}),
       ...(Object.keys(spec.mcpServers).length ? { mcp_servers: spec.mcpServers } : {}),
+      ...this.guardrails(spec.name, computer),
     });
 
     const envPath = join(dir, ".env");
@@ -219,6 +255,7 @@ export class DsaService implements OnApplicationBootstrap {
         provider: spec.model.provider,
         model: spec.model.default,
         spec: storableSpec(spec),
+        computer,
         color: spec.color ?? look.color,
         avatar: spec.avatar ?? look.avatar,
         ...(spec.budget && {
@@ -251,6 +288,7 @@ export class DsaService implements OnApplicationBootstrap {
     const dir = this.hermes.profileDir(name);
     if (patch.instructions !== undefined) writeFileSync(join(dir, "SOUL.md"), soulFile(agent.kind, next.soul));
     if (patch.model !== undefined) patchConfigYaml(join(dir, "config.yaml"), { model: patch.model });
+    if (patch.computer !== undefined) await this.setComputer(name, patch.computer);
     await this.prisma.agent.update({
       where: { name },
       data: {

@@ -61,6 +61,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       skillPacks: ["demo"],
       repoRoots: [repos],
     },
+    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024 } },
     pricing: opts.pricing ?? {},
   };
   const hermes = fakeHermes(config.hermes.home);
@@ -111,6 +112,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       post: (path: string, body?: object | string, type = "application/json") =>
         http.post(path).set(auth).set("content-type", type).send(body ?? {}),
       put: (path: string, body: object) => http.put(path).set(auth).send(body),
+      patch: (path: string, body: object) => http.patch(path).set(auth).send(body),
       delete: (path: string) => http.delete(path).set(auth),
     },
     http,

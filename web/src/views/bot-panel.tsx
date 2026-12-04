@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, KeyRound, Loader2, MoreHorizontal, Pause, Play, Plug, Plus, Search, Trash2, X, Zap } from "lucide-react";
+import { Box, Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, KeyRound, Laptop, Loader2, MoreHorizontal, Pause, Play, Plug, Plus, Search, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { LookPicker } from "@/components/look-picker";
@@ -68,6 +68,37 @@ export function describeSchedule(expr: string): string {
   if (dow === "1-5") return `Días hábiles ${at}`;
   if (/^[0-6]$/.test(dow)) return `Cada ${WEEKDAYS[Number(dow)]} ${at}`;
   return expr;
+}
+
+const COMPUTERS = [
+  { id: "sandbox", icon: Box, label: "Su propia computadora", hint: "Un contenedor solo para este bot. Solo ve su carpeta de trabajo." },
+  { id: "mac", icon: Laptop, label: "Tu Mac", hint: "Ve tus archivos y tu navegador. Cada comando riesgoso pasa por el revisor." },
+] as const;
+
+function ComputerPicker({ profile }: { profile: BotProfile }) {
+  const update = useUpdateBot(profile.name);
+  const current = COMPUTERS.find((c) => c.id === profile.computer) ?? COMPUTERS[1];
+  return (
+    <div className="space-y-2 border-t pt-5">
+      <p className="text-sm font-medium">Dónde trabaja</p>
+      <div className="grid grid-cols-2 gap-2">
+        {COMPUTERS.map(({ id, icon: Icon, label }) => (
+          <Button
+            key={id}
+            type="button"
+            variant={profile.computer === id ? "default" : "outline"}
+            disabled={update.isPending}
+            onClick={() => profile.computer !== id && update.mutate({ computer: id })}
+            aria-pressed={profile.computer === id}
+          >
+            <Icon />
+            {label}
+          </Button>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">{current.hint} El cambio aplica cuando el bot termine lo que esté haciendo.</p>
+    </div>
+  );
 }
 
 function ProfileTab({ profile }: { profile: BotProfile }) {
@@ -182,6 +213,8 @@ function ProfileTab({ profile }: { profile: BotProfile }) {
           Guardar cambios
         </Button>
       </form>
+
+      <ComputerPicker profile={profile} />
 
       <div className="space-y-2 border-t pt-5">
         <p className="text-sm font-medium">Este mes</p>

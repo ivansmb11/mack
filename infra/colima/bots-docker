@@ -1,0 +1,3 @@
+#!/bin/sh
+# Hermes' docker CLI (HERMES_DOCKER_BINARY): bot sandboxes live in their own Colima VM, apart from Iván's dev Docker.
+DOCKER_HOST="unix://$HOME/.colima/mack-bots/docker.sock" exec "${DOCKER_BIN:-/opt/homebrew/bin/docker}" "$@"

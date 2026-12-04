@@ -10,6 +10,8 @@ export interface Agent {
   /** open-bot-avatar shape id. */
   avatar: string;
   color: string;
+  /** Where its terminal, files and browser run. */
+  computer: "mac" | "sandbox";
   createdAt: string;
 }
 

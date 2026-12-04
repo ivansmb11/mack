@@ -1,13 +1,12 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { BadRequestException, HttpException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy } from "@nestjs/common";
+import { BadRequestException, HttpException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { MACK_CONFIG, type MackConfig } from "../config/config.js";
 import { DsaService } from "../dsa/dsa.service.js";
+import { GatewayReloader } from "../hermes/gateway-reloader.js";
 import { HERMES, type Hermes, patchConfigYaml } from "../hermes/hermes.js";
 import { FETCH, type Fetch } from "../matrix/fetch.js";
 
-/** Several connections approved in a row cost one gateway restart, not one each. */
-export const RELOAD_DEBOUNCE_MS = 5_000;
 const CALLBACK_SETTLE_TRIES = 15;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 /** Files Hermes keeps per OAuth server in <profile>/mcp-tokens/. */
@@ -55,12 +54,9 @@ interface HermesFlow {
  * and restarts the gateway afterwards because bots only discover MCP servers at startup.
  */
 @Injectable()
-export class ConnectionsService implements OnModuleDestroy {
-  private readonly logger = new Logger(ConnectionsService.name);
+export class ConnectionsService {
   /** Flows Mack started, so an approval can trigger the reload and the callback page can link back to the bot. */
   private readonly flows = new Map<string, { bot: string; server: string; reloaded: boolean }>();
-  private reloadTimer: NodeJS.Timeout | null = null;
-  reloadDebounceMs = RELOAD_DEBOUNCE_MS;
   settleIntervalMs = 1_000;
 
   constructor(
@@ -68,11 +64,8 @@ export class ConnectionsService implements OnModuleDestroy {
     @Inject(HERMES) private readonly hermes: Hermes,
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
     @Inject(FETCH) private readonly fetch: Fetch,
+    private readonly reloader: GatewayReloader,
   ) {}
-
-  onModuleDestroy() {
-    if (this.reloadTimer) clearTimeout(this.reloadTimer);
-  }
 
   async list(bot: string): Promise<Connection[]> {
     await this.dsas.require(bot);
@@ -162,20 +155,7 @@ export class ConnectionsService implements OnModuleDestroy {
   }
 
   private scheduleReload() {
-    if (this.reloadTimer) clearTimeout(this.reloadTimer);
-    this.reloadTimer = setTimeout(() => {
-      this.reloadTimer = null;
-      this.hermes.restartGateway().catch((err: Error) => this.logger.error(`No pude reiniciar el gateway: ${err.message}`));
-    }, this.reloadDebounceMs);
-    this.reloadTimer.unref();
-  }
-
-  /** Waits out a pending reload; for tests and for callers that must know the bots are reloading. */
-  async flushReload(): Promise<void> {
-    if (!this.reloadTimer) return;
-    clearTimeout(this.reloadTimer);
-    this.reloadTimer = null;
-    await this.hermes.restartGateway();
+    this.reloader.schedule("conexiones MCP");
   }
 
   private hasToken(bot: string, server: string): boolean {
