@@ -8,9 +8,10 @@ import { DsaService } from "../dsa/dsa.service.js";
 import { HERMES, type Hermes } from "../hermes/hermes.js";
 import { DISPLAY, type Display, type ScreenStatus } from "./hermes-display.js";
 import { RfbClientFilter } from "./rfb-filter.js";
-import { leaseWatcher, type RfbConnector } from "./rfb-relay.js";
+import { leaseWatcher, type RfbConnector, type ScreenGrabber } from "./rfb-relay.js";
 
 export const RFB_CONNECTOR = Symbol("RFB_CONNECTOR");
+export const SCREEN_GRABBER = Symbol("SCREEN_GRABBER");
 
 const TICKET_TTL_MS = 30_000;
 const SCREEN_PATH = /^\/api\/bots\/([^/]+)\/screen\/ws$/;
@@ -33,6 +34,7 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(HERMES) private readonly hermes: Hermes,
     @Inject(DISPLAY) private readonly display: Display,
     @Inject(RFB_CONNECTOR) private readonly connect: RfbConnector,
+    @Inject(SCREEN_GRABBER) private readonly grab: ScreenGrabber,
     private readonly adapterHost: HttpAdapterHost,
   ) {}
 
@@ -61,6 +63,13 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
   async handBack(bot: string) {
     await this.requireSandboxed(bot);
     return this.display.handBack(bot);
+  }
+
+  /** Null while the screen is off, and while Iván holds it: the frame may show what he is typing. */
+  async thumbnail(bot: string): Promise<Buffer | null> {
+    await this.requireSandboxed(bot);
+    if ((await this.display.status(bot)).holder === "human") return null;
+    return this.grab(this.hermes.profileDir(bot));
   }
 
   async ticket(bot: string): Promise<{ ticket: string; expiresInMs: number }> {

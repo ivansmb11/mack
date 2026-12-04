@@ -66,6 +66,19 @@ describe("A bot's screen", () => {
     expect(t.display.holders.has("dev")).toBe(false);
   });
 
+  it("shows a thumbnail of the bot's screen, but never while Iván is typing on it", async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    t = await createTestApp({ screenGrabber: async () => jpeg });
+    await t.api.post("/api/agents", dsaSpec({ name: "dev" }));
+
+    const shot = await t.api.get("/api/bots/dev/screen/thumbnail");
+    expect(shot.status).toBe(200);
+    expect(shot.headers["content-type"]).toBe("image/jpeg");
+
+    await t.api.post("/api/bots/dev/screen/takeover");
+    expect((await t.api.get("/api/bots/dev/screen/thumbnail")).status).toBe(204);
+  });
+
   describe("live stream", () => {
     const open = (port: number, query: string) =>
       new Promise<{ ws: WebSocket; received: Buffer[]; closed: Promise<number> }>((resolve, reject) => {

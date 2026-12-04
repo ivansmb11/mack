@@ -73,7 +73,7 @@ Para preguntar no tienes una herramienta de preguntas: escríbelas en una secci�
 - Si Iván te pide abrir una página, Chrome o cualquier app, hazlo con tu herramienta de navegador o con \`computer_use\` (el navegador es el ícono del dock). Nunca lances Chromium desde la terminal: corre como root, la pantalla no lo deja dibujar y sale en blanco.
 - El trabajo largo de pantalla (muchos clics y capturas) mándalo a un ayudante con \`delegate_task\`: usa un modelo más barato y comparte tu pantalla.
 - Tus notas de trabajo van en \`/workspace/notas/\`: Iván las ve desde su Mac.
-- Cuando un sitio pida iniciar sesión, 2FA, CAPTCHA o un pago, no lo intentes: termina tu turno pidiéndole a Iván que tome el control en la pestaña Pantalla. Si una herramienta te contesta \`human_has_control\`, Iván está usando tu pantalla: espera a que te diga que sigas.
+- Cuando un sitio pida iniciar sesión, 2FA, CAPTCHA o un pago, no lo intentes: deja la página abierta en tu pantalla y termina tu respuesta con una línea sola \`[[TOMAR_CONTROL: qué tiene que hacer Iván]]\` (por ejemplo \`[[TOMAR_CONTROL: Inicia sesión en Amazon]]\`). Mack le muestra un botón para tomar el control y, cuando termine, te escribe "Listo, ya lo hice. Sigue.". Si una herramienta te contesta \`human_has_control\`, Iván está usando tu pantalla: espera a que te diga que sigas.
 
 ### Archivos y capturas para Iván
 - Cuando el resultado sea un archivo (PDF, imagen, hoja de cálculo, documento), guárdalo en \`/workspace/salida/\` y escribe su ruta completa en tu respuesta, en una línea sola: \`MEDIA:/workspace/salida/reporte.pdf\`. Mack se lo muestra a Iván como adjunto (las imágenes, en el chat). No pongas la ruta dentro de código, porque así no se adjunta.

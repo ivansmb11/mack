@@ -1,4 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,8 +26,14 @@ const LEASE_REFRESH_MS = 250;
 interface SandboxMarker {
   container: string;
   dir: string;
+  display?: string;
   docker?: string;
 }
+
+const readMarker = (profileDir: string): SandboxMarker | null => {
+  const path = join(profileDir, "bot-desktop", "sandbox.json");
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as SandboxMarker) : null;
+};
 
 /** Opens a byte stream to a bot's Xvnc, or null when its screen is not up. */
 export type RfbConnector = (profileDir: string) => ChildProcess | null;
@@ -37,12 +44,42 @@ export type RfbConnector = (profileDir: string) => ChildProcess | null;
  * the marker Hermes writes when it starts one.
  */
 export const dockerRfbConnector: RfbConnector = (profileDir) => {
-  const markerPath = join(profileDir, "bot-desktop", "sandbox.json");
-  if (!existsSync(markerPath)) return null;
-  const marker = JSON.parse(readFileSync(markerPath, "utf8")) as SandboxMarker;
+  const marker = readMarker(profileDir);
+  if (!marker) return null;
   return spawn(marker.docker ?? "docker", ["exec", "-i", "-u", DESKTOP_USER, marker.container, "python3", "-c", RELAY, `${marker.dir}/rfb.sock`], {
     stdio: ["pipe", "pipe", "ignore"],
   });
+};
+
+const GRAB = `import io,sys
+from PIL import ImageGrab
+im=ImageGrab.grab(xdisplay=sys.argv[1]);im.thumbnail((int(sys.argv[2]),int(sys.argv[3])))
+b=io.BytesIO();im.convert("RGB").save(b,"JPEG",quality=70);sys.stdout.buffer.write(b.getvalue())
+`;
+const THUMB_WIDTH = 480;
+const THUMB_HEIGHT = 300;
+
+/** One small JPEG of a bot's screen, or null when its screen is not up. */
+export type ScreenGrabber = (profileDir: string) => Promise<Buffer | null>;
+
+/**
+ * Grabbed inside the sandbox, like Hermes' own thumbnail. Hermes' display.thumbnail can't be used: from the
+ * dashboard's process it re-attaches to the sandbox by building a terminal environment, which can create a second
+ * container for the profile.
+ */
+export const dockerScreenGrabber: ScreenGrabber = async (profileDir) => {
+  const marker = readMarker(profileDir);
+  if (!marker?.display) return null;
+  try {
+    const { stdout } = await promisify(execFile)(
+      marker.docker ?? "docker",
+      ["exec", "-u", DESKTOP_USER, "-e", `XAUTHORITY=${marker.dir}/Xauthority`, marker.container, "python3", "-c", GRAB, marker.display, String(THUMB_WIDTH), String(THUMB_HEIGHT)],
+      { encoding: "buffer", timeout: 15_000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    return stdout.subarray(0, 2).equals(Buffer.from([0xff, 0xd8])) ? stdout : null;
+  } catch {
+    return null;
+  }
 };
 
 /**

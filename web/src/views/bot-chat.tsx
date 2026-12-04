@@ -20,6 +20,9 @@ import type { ActivityOrigin, ApprovalChoice, ApprovalRequest, ChatMessage } fro
 import { enterAnimation, messageGap } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 import { BotPanel, type PanelTab } from "@/views/bot-panel";
+import { ScreenActivity, ScreenPane, TakeoverCard } from "@/components/bot-screen";
+import { splitTakeover, usesScreen } from "@/lib/screen";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { toHash } from "@/hooks/use-hash-route";
 
 interface ToolRun {
@@ -247,6 +250,9 @@ export function BotChatView({ name }: { name: string }) {
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<PanelTab | null>(null);
+  const wide = useMediaQuery("(min-width: 1180px)");
+  const [screenOpen, setScreenOpen] = useState(false);
+  const screenAutoOpened = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
   const streaming = live !== null && !live.error;
   const currentTurn = useRef<Promise<void>>(Promise.resolve());
@@ -256,7 +262,28 @@ export function BotChatView({ name }: { name: string }) {
     setLive(null);
     setDraft("");
     setPending([]);
+    setScreenOpen(false);
   }, [name]);
+
+  /** Wide screens get the screen beside the chat; narrow ones its tab in the panel sheet. */
+  const openScreen = () => {
+    if (!wide) return setPanel("pantalla");
+    setPanel(null);
+    setScreenOpen(true);
+  };
+
+  const touchedScreen = live?.tools.some((t) => usesScreen(t.name)) ?? false;
+  useEffect(() => {
+    if (!live) screenAutoOpened.current = false;
+    // Once per turn: if Iván closes it mid-turn, it stays closed.
+    else if (touchedScreen && !screenAutoOpened.current) {
+      screenAutoOpened.current = true;
+      if (wide && !screenOpen) {
+        setPanel(null);
+        setScreenOpen(true);
+      }
+    }
+  }, [live, touchedScreen, wide, screenOpen]);
 
   async function attach(files: Iterable<File>) {
     const list = [...files];
@@ -391,14 +418,14 @@ export function BotChatView({ name }: { name: string }) {
           </button>
           <div className="flex w-28 justify-end gap-1">
             {bot?.computer === "sandbox" && (
-              <Button variant="ghost" size="icon" aria-label="Pantalla" aria-pressed={panel === "pantalla"} onClick={() => setPanel(panel === "pantalla" ? null : "pantalla")}>
+              <Button variant="ghost" size="icon" aria-label="Pantalla" title="Ver su pantalla" aria-pressed={screenOpen || panel === "pantalla"} onClick={() => (screenOpen ? setScreenOpen(false) : panel === "pantalla" ? setPanel(null) : openScreen())}>
                 <Monitor />
               </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Rutinas" aria-pressed={panel === "rutinas"} onClick={() => setPanel(panel === "rutinas" ? null : "rutinas")}>
+            <Button variant="ghost" size="icon" title="Rutinas" aria-label="Rutinas" aria-pressed={panel === "rutinas"} onClick={() => setPanel(panel === "rutinas" ? null : "rutinas")}>
               <CalendarClock />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Perfil" aria-pressed={panel === "perfil"} onClick={() => setPanel(panel === "perfil" ? null : "perfil")}>
+            <Button variant="ghost" size="icon" title="Perfil y ajustes" aria-label="Perfil" aria-pressed={panel === "perfil"} onClick={() => setPanel(panel === "perfil" ? null : "perfil")}>
               <PanelRight />
             </Button>
           </div>
@@ -433,6 +460,8 @@ export function BotChatView({ name }: { name: string }) {
             <ol className="mx-auto flex max-w-3xl flex-col">
               {history.map((m, i) => {
                 const prev = history[i - 1];
+                const { content: shown, takeover } = m.role === "assistant" ? splitTakeover(m.content) : { content: m.content, takeover: null };
+                const pendingTakeover = takeover && !live && i === history.length - 1 && bot?.computer === "sandbox" ? takeover : null;
                 const newDay = !prev || dayKey(prev.at) !== dayKey(m.at);
                 const sameAuthor = !newDay && prev.role === m.role && m.role !== "routine" && m.role !== "activity";
                 return (
@@ -447,10 +476,13 @@ export function BotChatView({ name }: { name: string }) {
                         <>
                           {m.role === "assistant" && <ToolsUsed tools={m.toolsUsed} />}
                           {m.role === "user" && <MessageAttachments bot={name} items={m.attachments} />}
-                          {m.content && (
-                            <Bubble role={m.role}>{m.role === "assistant" ? <Markdown>{m.content}</Markdown> : <span className="whitespace-pre-wrap">{m.content}</span>}</Bubble>
+                          {shown && (
+                            <Bubble role={m.role}>{m.role === "assistant" ? <Markdown>{shown}</Markdown> : <span className="whitespace-pre-wrap">{shown}</span>}</Bubble>
                           )}
                           {m.role === "assistant" && <MessageAttachments bot={name} items={m.attachments} align="start" />}
+                          {pendingTakeover && (
+                            <TakeoverCard bot={name} reason={pendingTakeover} onOpenScreen={openScreen} onContinue={() => send("Listo, ya lo hice. Sigue.")} />
+                          )}
                         </>
                       )}
                     </li>
@@ -469,10 +501,11 @@ export function BotChatView({ name }: { name: string }) {
                   </li>
                   <li className={cn("mt-5 flex flex-col gap-2", enterAnimation)}>
                     <LiveTools tools={live.tools} />
+                    {touchedScreen && bot?.computer === "sandbox" && <ScreenActivity bot={name} onOpen={openScreen} />}
                     {live.approval && <ApprovalCard approval={live.approval} bot={name} onAnswered={() => setLive((t) => t && { ...t, approval: undefined })} />}
                     {(live.reply || live.error) && (
                       <Bubble role="assistant" error={Boolean(live.error)}>
-                        {live.error ? live.error : <Markdown>{live.reply}</Markdown>}
+                        {live.error ? live.error : <Markdown>{splitTakeover(live.reply).content}</Markdown>}
                       </Bubble>
                     )}
                     {!live.reply && !live.error && !live.approval && (
@@ -532,7 +565,10 @@ export function BotChatView({ name }: { name: string }) {
         </form>
       </section>
 
-      <BotPanel name={name} tab={panel} onTabChange={setPanel} />
+      {wide && screenOpen && (
+        <ScreenPane bot={name} onClose={() => setScreenOpen(false)} onAsk={() => send("Abre tu pantalla con computer_use para que pueda verte trabajar.")} />
+      )}
+      <BotPanel name={name} tab={panel} onTabChange={(t) => (t && setScreenOpen(false), setPanel(t))} />
     </div>
   );
 }

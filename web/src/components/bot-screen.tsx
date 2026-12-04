@@ -1,10 +1,10 @@
 import RFB from "@novnc/novnc";
-import { Hand, Loader2, Maximize2, Monitor, MousePointer2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Hand, KeyRound, Loader2, Maximize2, Monitor, MousePointer2, X } from "lucide-react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useScreen, useScreenMutations } from "@/hooks/queries";
-import { post } from "@/lib/api";
+import { post, tokenStore } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** The canvas only exists while the screen is on, so a dropped stream is always worth retrying. */
@@ -112,15 +112,7 @@ export function ScreenTab({ bot, sandboxed }: { bot: string; sandboxed: boolean 
   if (!screen.data) return <Loader2 className="text-muted-foreground mx-auto mt-10 animate-spin" />;
 
   const { running, blocker, holder } = screen.data;
-  if (!running)
-    return (
-      <div className="space-y-3 pt-6 text-center">
-        <Monitor className="text-muted-foreground mx-auto size-10" />
-        <p className="text-sm">La pantalla está apagada.</p>
-        <p className="text-muted-foreground text-xs">Se prende sola cuando {bot} usa la compu o el navegador, y se apaga tras 20 minutos sin uso. Pídele algo visual, como "abre example.com".</p>
-        {blocker && <p className="text-destructive text-xs">{blocker}</p>}
-      </div>
-    );
+  if (!running) return <ScreenOff bot={bot} blocker={blocker} />;
 
   return (
     <div className="space-y-3">
@@ -141,6 +133,177 @@ export function ScreenTab({ bot, sandboxed }: { bot: string; sandboxed: boolean 
           {expanded && <ScreenCanvas bot={bot} control={holder === "human"} className="min-h-0 flex-1" />}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function ScreenOff({ bot, blocker, onAsk }: { bot: string; blocker: string | null; onAsk?: () => void }) {
+  return (
+    <div className="space-y-3 pt-6 text-center">
+      <Monitor className="text-muted-foreground mx-auto size-10" />
+      <p className="text-sm">La pantalla está apagada.</p>
+      <p className="text-muted-foreground text-xs">Se prende sola cuando {bot} usa la compu o el navegador, y se apaga tras 20 minutos sin uso.</p>
+      {blocker ? (
+        <p className="text-destructive text-xs">{blocker}</p>
+      ) : (
+        onAsk && (
+          <Button size="sm" variant="outline" onClick={onAsk}>
+            Pídele que la abra
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
+const WIDTH_KEY = "mack.screenPaneWidth";
+const MIN_WIDTH = 0.35;
+const MAX_WIDTH = 0.75;
+
+/**
+ * The bot's screen beside its chat, so Iván can watch and write at once. The divider drags; the share of the
+ * window it takes is remembered across bots.
+ */
+export function ScreenPane({ bot, onClose, onAsk }: { bot: string; onClose: () => void; onAsk: () => void }) {
+  const screen = useScreen(bot);
+  const [share, setShare] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || 0.55);
+
+  const drag = (start: ReactPointerEvent) => {
+    start.preventDefault();
+    const move = (e: PointerEvent) => setShare(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, 1 - e.clientX / window.innerWidth)));
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      setShare((s) => (localStorage.setItem(WIDTH_KEY, String(s)), s));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
+
+  return (
+    <aside className="bg-background relative flex shrink-0 flex-col border-l" style={{ width: `${share * 100}%` }}>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Cambiar el tamaño de la pantalla"
+        onPointerDown={drag}
+        className="hover:bg-blue-700/40 absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize"
+      />
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
+        <p className="font-medium">Pantalla de {bot}</p>
+        <div className="ml-auto flex items-center gap-2">
+          {screen.data?.running && <ControlBar bot={bot} />}
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Cerrar pantalla">
+            <X />
+          </Button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        {!screen.data ? (
+          <Loader2 className="text-muted-foreground mx-auto mt-10 animate-spin" />
+        ) : screen.data.running ? (
+          <>
+            <ScreenCanvas bot={bot} control={screen.data.holder === "human"} className="min-h-0 flex-1" />
+            {screen.data.holder === "human" && <p className="text-muted-foreground mt-2 text-xs">Teclado en inglés (EE. UU.): la pantalla usa ese layout.</p>}
+          </>
+        ) : (
+          <ScreenOff bot={bot} blocker={screen.data.blocker} onAsk={onAsk} />
+        )}
+      </div>
+    </aside>
+  );
+}
+
+const THUMBNAIL_MS = 3_000;
+
+/** The bot's screen as a small picture, refreshed while shown; null while there's nothing to show. */
+function useThumbnail(bot: string) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    let current: string | null = null;
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/bots/${bot}/screen/thumbnail`, { headers: { authorization: `Bearer ${tokenStore.get() ?? ""}` } });
+        if (stopped || res.status !== 200) return;
+        const next = URL.createObjectURL(await res.blob());
+        if (current) URL.revokeObjectURL(current);
+        current = next;
+        setUrl(next);
+      } catch {
+        // A missed frame is fine; the next tick tries again.
+      }
+    };
+    void load();
+    const timer = setInterval(load, THUMBNAIL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      if (current) URL.revokeObjectURL(current);
+    };
+  }, [bot]);
+  return url;
+}
+
+/** Shown in a live turn once the bot touches its screen, so Iván knows there's something to watch. */
+export function ScreenActivity({ bot, onOpen }: { bot: string; onOpen: () => void }) {
+  const thumbnail = useThumbnail(bot);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="bg-card hover:bg-accent flex w-fit items-center gap-3 rounded-xl border p-2 pr-4 text-left transition-colors"
+    >
+      {thumbnail ? (
+        <img src={thumbnail} alt={`Pantalla de ${bot}`} className="h-16 w-26 rounded-md border object-cover" />
+      ) : (
+        <span className="grid h-16 w-26 place-items-center rounded-md border">
+          <Monitor className="text-muted-foreground size-5" />
+        </span>
+      )}
+      <span className="text-sm">
+        <span className="flex items-center gap-1.5 font-medium">
+          <span className="size-2 animate-pulse rounded-full bg-green-600" />
+          Usando su pantalla
+        </span>
+        <span className="text-muted-foreground">Ver en vivo</span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * When the bot ends a reply asking for a login, 2FA, CAPTCHA or payment, the takeover lives right there in the chat:
+ * take control (opening the screen), do the step, then hand back and tell it to continue in one click.
+ */
+export function TakeoverCard({ bot, reason, onOpenScreen, onContinue }: { bot: string; reason: string; onOpenScreen: () => void; onContinue: () => void }) {
+  const screen = useScreen(bot);
+  const { takeOver, handBack } = useScreenMutations(bot);
+  const human = screen.data?.holder === "human";
+  const busy = takeOver.isPending || handBack.isPending;
+  return (
+    <div className="border-amber-400 bg-amber-100 max-w-[min(68ch,85%)] rounded-xl border p-4" role="alert">
+      <p className="flex items-center gap-2 font-medium">
+        <KeyRound className="text-amber-900 size-4" />
+        {bot} necesita que tomes el control
+      </p>
+      <p className="text-muted-foreground mt-1 text-sm">{reason}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {human ? (
+          <Button size="sm" disabled={busy} onClick={() => handBack.mutate(undefined, { onSuccess: onContinue })}>
+            {busy && <Loader2 className="animate-spin" />}
+            Listo, que siga
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy} onClick={() => (onOpenScreen(), takeOver.mutate())}>
+            {busy && <Loader2 className="animate-spin" />}
+            Tomar control
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={onOpenScreen}>
+          Ver pantalla
+        </Button>
+      </div>
     </div>
   );
 }

@@ -17,8 +17,8 @@ import { configureApp } from "../src/main.js";
 import { ThreadsService } from "../src/threads/threads.service.js";
 import { SANDBOXES } from "../src/dsa/sandboxes.js";
 import { DISPLAY, type Display, type LeaseHolder } from "../src/screen/hermes-display.js";
-import type { RfbConnector } from "../src/screen/rfb-relay.js";
-import { RFB_CONNECTOR } from "../src/screen/screen.service.js";
+import type { RfbConnector, ScreenGrabber } from "../src/screen/rfb-relay.js";
+import { RFB_CONNECTOR, SCREEN_GRABBER } from "../src/screen/screen.service.js";
 import { loadPacks } from "../src/packs/packs.js";
 import { PacksService } from "../src/packs/packs.service.js";
 
@@ -41,6 +41,7 @@ export interface TestAppOptions {
   janitor?: () => Promise<number>;
   maxConcurrent?: number;
   rfbConnector?: RfbConnector;
+  screenGrabber?: ScreenGrabber;
 }
 
 export async function createTestApp(opts: TestAppOptions = {}) {
@@ -104,6 +105,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     .overrideProvider(SANDBOX_JANITOR).useValue(opts.janitor ?? (async () => 0))
     .overrideProvider(DISPLAY).useValue(display)
     .overrideProvider(RFB_CONNECTOR).useValue(opts.rfbConnector ?? (() => null))
+    .overrideProvider(SCREEN_GRABBER).useValue(opts.screenGrabber ?? (async () => null))
     .compile();
 
   const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true })) as NestExpressApplication;
