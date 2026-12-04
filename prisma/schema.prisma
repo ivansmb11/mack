@@ -40,6 +40,8 @@ model Budget {
   agent         Agent  @relation(fields: [agentName], references: [name], onDelete: Cascade)
   monthlyTokens Int?
   monthlyUsd    Float?
+  /// Routine ids Mack paused when the bot ran out of budget; resumed when it is back within it.
+  pausedRoutines Json  @default("[]")
 }
 
 /// Append-only metering. Not linked to Agent so history survives a DSA's removal.
@@ -52,6 +54,8 @@ model Usage {
   /// Null when the model has no entry in mack.config.yaml pricing.
   costUsd          Float?
   source           String
+  /// Where the usage came from when Mack read it after the fact (a Hermes session), so it is counted once.
+  ref              String?  @unique
   at               DateTime @default(now())
 
   @@index([agent, at])

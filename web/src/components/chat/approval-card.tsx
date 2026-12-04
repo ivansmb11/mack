@@ -1,9 +1,10 @@
-import { Loader2, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { Clock, Loader2, ShieldAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { post } from "@/lib/api";
 import type { ApprovalChoice, ApprovalRequest } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const CHOICE_LABEL: Record<ApprovalChoice, string> = {
   once: "Permitir esta vez",
@@ -12,9 +13,22 @@ const CHOICE_LABEL: Record<ApprovalChoice, string> = {
   deny: "No",
 };
 
+function useSecondsLeft(expiresAt?: string): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [expiresAt]);
+  return expiresAt ? Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000)) : null;
+}
 
-export function ApprovalCard({ approval, bot, onAnswered }: { approval: ApprovalRequest; bot: string; onAnswered: () => void }) {
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+export function ApprovalCard({ approval, bot, during, onAnswered }: { approval: ApprovalRequest; bot: string; during?: string; onAnswered: () => void }) {
   const [sending, setSending] = useState<ApprovalChoice | null>(null);
+  const secondsLeft = useSecondsLeft(approval.expiresAt);
+  const expired = secondsLeft === 0;
   async function answer(choice: ApprovalChoice) {
     setSending(choice);
     try {
@@ -29,13 +43,23 @@ export function ApprovalCard({ approval, bot, onAnswered }: { approval: Approval
     }
   }
   return (
-    <div className="border-amber-400 bg-amber-100 max-w-[min(68ch,85%)] rounded-xl border p-4" role="alert">
+    <div className={cn("max-w-[min(68ch,85%)] rounded-xl border p-4", expired ? "bg-muted" : "border-amber-400 bg-amber-100")} role={expired ? undefined : "alert"}>
       <p className="flex items-center gap-2 font-medium">
-        <ShieldAlert className="text-amber-900 size-4" />
-        {bot} necesita tu permiso
+        <ShieldAlert className={cn("size-4", expired ? "text-muted-foreground" : "text-amber-900")} />
+        {expired ? `Se venció el permiso que pidió ${bot}` : `${bot} necesita tu permiso`}
+        {secondsLeft !== null && !expired && (
+          <span className="text-amber-900 ml-auto flex items-center gap-1 text-xs font-normal tabular-nums" title="Si no contestas, se niega solo y el bot sigue sin hacerlo">
+            <Clock className="size-3.5" />
+            Vence en {clock(secondsLeft)}
+          </span>
+        )}
       </p>
+      {during && <p className="text-muted-foreground mt-0.5 text-xs">Mientras trabajaba en: {during}</p>}
       {approval.description && <p className="text-muted-foreground mt-1 text-sm">{approval.description}</p>}
       {approval.command && <pre className="bg-background mt-3 overflow-x-auto rounded-md border p-2.5 font-mono text-xs whitespace-pre-wrap">{approval.command}</pre>}
+      {expired ? (
+        <p className="text-muted-foreground mt-3 text-sm">Nadie contestó a tiempo: se negó y {bot} siguió sin hacerlo.</p>
+      ) : (
       <div className="mt-3 flex flex-wrap gap-2">
         {approval.choices.map((c) => (
           <Button
@@ -51,7 +75,8 @@ export function ApprovalCard({ approval, bot, onAnswered }: { approval: Approval
           </Button>
         ))}
       </div>
-      {approval.choices.includes("always") && approval.description && (
+      )}
+      {!expired && approval.choices.includes("always") && approval.description && (
         <p className="text-muted-foreground mt-2 text-xs">
           "Siempre este tipo" deja de preguntarte por comandos de tipo "{approval.description}". Lo puedes revocar en su Perfil.
         </p>

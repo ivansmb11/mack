@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -204,7 +205,14 @@ export function LedgerView() {
                   const pct = limit ? Math.min(100, (row.spend.tokens / limit) * 100) : 0;
                   return (
                     <TableRow key={row.agent}>
-                      <TableCell className="font-medium">{row.agent}</TableCell>
+                      <TableCell className="font-medium">
+                        {row.agent}
+                        {row.pausedRoutines > 0 && (
+                          <Badge variant="destructive" className="ml-2" title="Se reanudan solas cuando vuelva a tener presupuesto: el mes que entra o si le subes el límite">
+                            {row.pausedRoutines === 1 ? "1 rutina pausada" : `${row.pausedRoutines} rutinas pausadas`}
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <div className="space-y-1.5">
                           <div className="flex justify-between text-xs tabular-nums">

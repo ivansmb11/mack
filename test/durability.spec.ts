@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { ThreadsService } from "../src/threads/threads.service.js";
-import { createTestApp, dsaSpec } from "./helpers.js";
+import { createTestApp, dsaSpec, streamedTurn } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 afterEach(() => t?.app.close());
@@ -28,7 +28,7 @@ function threadedHermes(answer: (message: string) => string) {
       const limit = Number(new URL(String(url)).searchParams.get("limit") ?? 50);
       return json({ data: (threads.get(messages[1]) ?? []).slice(-limit) });
     }
-    const chat = rest?.match(/^\/api\/sessions\/([^/]+)\/chat$/);
+    const chat = rest?.match(/^\/api\/sessions\/([^/]+)\/chat\/stream$/);
     if (method === "POST" && chat) {
       posts++;
       const behavior = behaviors.shift() ?? "ok";
@@ -40,7 +40,7 @@ function threadedHermes(answer: (message: string) => string) {
       rows.push({ role: "assistant", content: "", tool_calls: [{ function: { name: "terminal" } }], timestamp: Date.now() / 1000 });
       rows.push({ role: "assistant", content: answer(message), timestamp: Date.now() / 1000 });
       if (behavior === "drop-after-receiving") return json({ error: "upstream closed" }, 502);
-      return json({ status: "completed", message: { role: "assistant", content: answer(message) }, usage: { input_tokens: 10, output_tokens: 5 } });
+      return streamedTurn(answer(message), { input_tokens: 10, output_tokens: 5 });
     }
     if (rest === "/models") return json({ data: [] });
     throw new Error(`unexpected ${method} ${path}`);

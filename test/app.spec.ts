@@ -55,7 +55,7 @@ describe("HTTP surface", () => {
     t = await createTestApp();
     await t.api.post("/api/agents", { name: "viajes", description: "Planeación de viajes", model: { provider: "a", default: "m" }, soul: "Eres el DSA de viajes de Iván.", budget: { monthlyTokens: 500 } });
     const budgets = (await t.api.get("/api/ledger/budgets")).body;
-    expect(budgets).toEqual([{ agent: "viajes", kind: "dsa", budget: { monthlyTokens: 500, monthlyUsd: null }, spend: { tokens: 0, usd: 0, unpricedTokens: 0 } }]);
+    expect(budgets).toEqual([{ agent: "viajes", kind: "dsa", budget: { monthlyTokens: 500, monthlyUsd: null }, pausedRoutines: 0, spend: { tokens: 0, usd: 0, unpricedTokens: 0 } }]);
   });
 
   it("serves the DSA templates shipped in the repo", async () => {

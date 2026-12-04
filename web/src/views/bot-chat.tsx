@@ -8,7 +8,7 @@ import { StatusDot } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useBotMessages, useBots, useHealth } from "@/hooks/queries";
+import { useBotMessages, useBots, useHealth, usePendingApprovals } from "@/hooks/queries";
 import type { ActivityOrigin, ChatMessage } from "@/lib/types";
 import { dayKey, enterAnimation, messageGap } from "@/lib/chat";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,8 @@ export function BotChatView({ name }: { name: string }) {
   const bots = useBots();
   const health = useHealth();
   const { live, streaming, send: sendTurn, stop, approvalAnswered } = useChatTurn(name);
+  const pendingApprovals = usePendingApprovals(name);
+  const background = (pendingApprovals.data ?? []).filter((a) => a.runId !== live?.runId);
   const messages = useBotMessages(name, { poll: live === null });
   const bot = bots.data?.find((b) => b.name === name);
   const up = health.data?.find((h) => h.agent === name)?.up;
@@ -231,6 +233,16 @@ export function BotChatView({ name }: { name: string }) {
           )}
           <div ref={bottom} />
         </div>
+
+        {background.length > 0 && (
+          <ul className="mx-auto w-full max-w-3xl space-y-2 px-4 pb-2" aria-label="Permisos pendientes de otras tareas">
+            {background.map((a) => (
+              <li key={a.runId}>
+                <ApprovalCard approval={a} bot={name} during={a.during} onAnswered={() => pendingApprovals.refetch()} />
+              </li>
+            ))}
+          </ul>
+        )}
 
         <form onSubmit={onSubmit} className="px-4 pt-1 pb-4">
           <div className="bg-card mx-auto flex max-w-3xl flex-wrap items-end gap-2 rounded-3xl border p-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-gray-alpha-600 focus-within:shadow-[0_0_0_4px_var(--ds-gray-alpha-200)]">

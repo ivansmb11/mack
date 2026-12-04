@@ -39,6 +39,8 @@ const ConfigSchema = z.object({
     .object({
       reviewModel: z.string().default("claude-haiku-5-5"),
       helperModel: z.string().default("claude-haiku-5-5"),
+      /** How long a bot waits for Iván to answer an approval before Hermes denies it and the bot carries on. */
+      approvalMinutes: z.number().int().min(1).max(1440).default(15),
       sandbox: z
         .object({
           image: z.string().default("nousresearch/hermes-sandbox:desktop"),

@@ -58,6 +58,10 @@ export function applyEvent(turn: LiveTurn, event: string, data: Record<string, u
           choices: (data.choices as ApprovalChoice[] | undefined) ?? ["once", "deny"],
         },
       };
+    case "mack.approval_deadline":
+      return turn.approval && (!data.request_id || data.request_id === turn.approval.requestId)
+        ? { ...turn, approval: { ...turn.approval, expiresAt: String(data.expires_at) } }
+        : turn;
     case "mack.waiting":
       return { ...turn, waitingFor: String(data.label ?? "otra tarea") };
     case "run.started":

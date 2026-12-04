@@ -69,7 +69,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       skillPacks: ["demo"],
       repoRoots: [repos],
     },
-    guardrails: { reviewModel: "cheap-model", helperModel: "helper-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, runtime: "runsc-test", docker: "docker-test" } },
+    guardrails: { reviewModel: "cheap-model", helperModel: "helper-model", approvalMinutes: 15, sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, runtime: "runsc-test", docker: "docker-test" } },
     pricing: opts.pricing ?? {},
   };
   const hermes = fakeHermes(config.hermes.home);
@@ -153,6 +153,20 @@ export const chatReply = (content: string, usage = { prompt_tokens: 100, complet
     headers: { "content-type": "application/json" },
   });
 
+/** What Hermes streams for one finished session turn. */
+export const streamedTurn = (content: string, usage: Record<string, number>, runId = "run_test") =>
+  new Response(
+    [
+      ["run.started", { run_id: runId }],
+      ["assistant.completed", { run_id: runId, content }],
+      ["run.completed", { run_id: runId, usage }],
+      ["done", {}],
+    ]
+      .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
 export interface SessionTurn {
   agent: string;
   session: string;
@@ -188,12 +202,12 @@ export function sessionHermes(reply: (turn: SessionTurn) => string, usage = { in
     const method = init?.method ?? "GET";
     if (method === "POST" && rest === "/api/sessions") return json({ id: JSON.parse(String(init!.body)).id }, 201);
     if (method === "GET" && /^\/api\/sessions\/[^/]+\/messages$/.test(rest ?? "")) return json({ data: [] });
-    const chat = rest?.match(/^\/api\/sessions\/([^/]+)\/chat$/);
+    const chat = rest?.match(/^\/api\/sessions\/([^/]+)\/chat\/stream$/);
     if (method === "POST" && chat) {
       const body = JSON.parse(String(init!.body));
       const turn = { agent, session: chat[1], message: body.message, author: body.author?.name };
       turns.push(turn);
-      return json({ status: "completed", message: { role: "assistant", content: reply(turn) }, usage });
+      return streamedTurn(reply(turn), usage);
     }
     if (rest === "/models") return json({ data: [] });
     throw new Error(`unexpected ${method} ${path}`);

@@ -8,6 +8,7 @@ import type {
   AgentHealth,
   AgentSpec,
   Bot,
+  PendingApproval,
   BotProfile,
   Budget,
   ChatMessage,
@@ -42,6 +43,7 @@ export const keys = {
   screen: (name: string) => ["bots", name, "screen"],
   files: (name: string) => ["bots", name, "files"],
   allowlist: (name: string) => ["bots", name, "allowlist"],
+  approvals: (name: string) => ["bots", name, "approvals"],
   messages: (name: string) => ["bots", name, "messages"],
   routines: (name: string) => ["bots", name, "routines"],
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
@@ -404,6 +406,9 @@ export function useScreenMutations(name: string) {
 }
 
 export const useBotFiles = (name: string) => useQuery({ queryKey: keys.files(name), queryFn: () => api<BotFile[]>(`/api/bots/${name}/files`) });
+
+export const usePendingApprovals = (name: string) =>
+  useQuery({ queryKey: keys.approvals(name), queryFn: () => api<PendingApproval[]>(`/api/bots/${name}/approvals`), refetchInterval: 5_000 });
 
 export const useAllowlist = (name: string) => useQuery({ queryKey: keys.allowlist(name), queryFn: () => api<string[]>(`/api/bots/${name}/allowlist`) });
 

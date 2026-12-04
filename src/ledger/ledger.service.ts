@@ -1,6 +1,6 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { type MackConfig, MACK_CONFIG } from "../config/config.js";
-import { PrismaService } from "../prisma/prisma.service.js";
+import { isUniqueViolation, PrismaService } from "../prisma/prisma.service.js";
 import { BudgetExceededError } from "./budget-exceeded.error.js";
 import type { BudgetInput, SubscriptionInput, Usage } from "./ledger.schemas.js";
 
@@ -26,17 +26,28 @@ export class LedgerService {
     return (usage.prompt_tokens * price.inputPerMTok + usage.completion_tokens * price.outputPerMTok) / 1_000_000;
   }
 
-  async record(agent: string, model: string, usage: Usage, source: string): Promise<void> {
-    await this.prisma.usage.create({
-      data: {
-        agent,
-        model,
-        source,
-        promptTokens: usage.prompt_tokens,
-        completionTokens: usage.completion_tokens,
-        costUsd: this.costOf(model, usage),
-      },
-    });
+  /** With `ref`, usage read after the fact (a Hermes session) is stored once no matter how often it is read. */
+  async record(agent: string, model: string, usage: Usage, source: string, { ref, at }: { ref?: string; at?: Date } = {}): Promise<void> {
+    const data = {
+      agent,
+      model,
+      source,
+      ref,
+      at,
+      promptTokens: usage.prompt_tokens,
+      completionTokens: usage.completion_tokens,
+      costUsd: this.costOf(model, usage),
+    };
+    try {
+      await this.prisma.usage.create({ data });
+    } catch (err) {
+      if (!(ref && isUniqueViolation(err))) throw err;
+    }
+  }
+
+  async recordedRefs(prefix: string): Promise<Set<string>> {
+    const rows = await this.prisma.usage.findMany({ where: { ref: { startsWith: prefix } }, select: { ref: true } });
+    return new Set(rows.flatMap((r) => (r.ref ? [r.ref] : [])));
   }
 
   async monthSpend(agent?: string): Promise<Spend> {
@@ -66,14 +77,28 @@ export class LedgerService {
     return this.prisma.budget.findUnique({ where: { agentName: agent }, select: { monthlyTokens: true, monthlyUsd: true } });
   }
 
-  async assertWithinBudget(agent: string): Promise<void> {
+  /** Why the agent is out of budget this month, or null while it is within it (or has none). */
+  async overBudget(agent: string): Promise<string | null> {
     const budget = await this.getBudget(agent);
-    if (!budget) return;
+    if (!budget) return null;
     const spend = await this.monthSpend(agent);
-    if (budget.monthlyTokens !== null && spend.tokens >= budget.monthlyTokens)
-      throw new BudgetExceededError(agent, `${spend.tokens} / ${budget.monthlyTokens} tokens this month`);
-    if (budget.monthlyUsd !== null && spend.usd >= budget.monthlyUsd)
-      throw new BudgetExceededError(agent, `$${spend.usd.toFixed(2)} / $${budget.monthlyUsd} this month`);
+    if (budget.monthlyTokens !== null && spend.tokens >= budget.monthlyTokens) return `${spend.tokens} / ${budget.monthlyTokens} tokens this month`;
+    if (budget.monthlyUsd !== null && spend.usd >= budget.monthlyUsd) return `$${spend.usd.toFixed(2)} / $${budget.monthlyUsd} this month`;
+    return null;
+  }
+
+  async assertWithinBudget(agent: string): Promise<void> {
+    const reason = await this.overBudget(agent);
+    if (reason) throw new BudgetExceededError(agent, reason);
+  }
+
+  async budgetPausedRoutines(agent: string): Promise<string[]> {
+    const row = await this.prisma.budget.findUnique({ where: { agentName: agent }, select: { pausedRoutines: true } });
+    return Array.isArray(row?.pausedRoutines) ? row.pausedRoutines.filter((id): id is string => typeof id === "string") : [];
+  }
+
+  async setBudgetPausedRoutines(agent: string, ids: string[]): Promise<void> {
+    await this.prisma.budget.updateMany({ where: { agentName: agent }, data: { pausedRoutines: ids } });
   }
 
   async upsertSubscription({ id, ...data }: SubscriptionInput) {
@@ -96,6 +121,7 @@ export class LedgerService {
         agent: a.name,
         kind: a.kind,
         budget: a.budget && { monthlyTokens: a.budget.monthlyTokens, monthlyUsd: a.budget.monthlyUsd },
+        pausedRoutines: Array.isArray(a.budget?.pausedRoutines) ? a.budget.pausedRoutines.length : 0,
         spend: await this.monthSpend(a.name),
       })),
     );

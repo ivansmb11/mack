@@ -102,6 +102,8 @@ export interface AgentBudget {
   agent: string;
   kind: AgentKind;
   budget: Budget | null;
+  /** Routines Mack paused because the bot ran out of budget; they resume when it has room again. */
+  pausedRoutines: number;
   spend: Spend;
 }
 
@@ -248,6 +250,14 @@ export interface ApprovalRequest {
   description?: string;
   command?: string;
   choices: ApprovalChoice[];
+  /** When Hermes denies it on its own and the bot carries on without it. */
+  expiresAt?: string;
+}
+
+/** An approval asked for by a turn Iván isn't watching: a group, a trigger or one of Mack's tasks. */
+export interface PendingApproval extends ApprovalRequest {
+  during: string;
+  requestedAt: string;
 }
 
 export type EvalCheck =

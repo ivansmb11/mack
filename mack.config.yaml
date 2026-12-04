@@ -59,6 +59,8 @@ guardrails:
   reviewModel: claude-haiku-5-5
   # Helpers a sandboxed bot delegates to (screen work), on the bot's own provider and subscription.
   helperModel: claude-haiku-5-5
+  # How long a bot waits for you to answer an approval before it is denied and the bot carries on without it.
+  approvalMinutes: 15
   # A bot set to computer "sandbox" runs its terminal, files, browser and screen in its own container
   # (Colima VM mack-bots), under gVisor. Hermes recreates a container when the image changes but not when
   # the runtime does: after changing `runtime`, remove the bots' containers (`~/.mack/bin/bots-docker rm -f`).

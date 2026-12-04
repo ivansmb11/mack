@@ -9,6 +9,7 @@ export interface GuardrailSettings {
   reviewModel: string;
   /** Model for the helpers a sandboxed bot delegates to (screen work); same provider and subscription as the bot. */
   helperModel: string;
+  approvalMinutes: number;
   sandbox: { image: string; cpus: number; memoryMb: number; runtime: string | null };
 }
 
@@ -59,7 +60,12 @@ This agent runs in its own Linux container (its terminal starts in /workspace). 
 
 export function reviewConfig(settings: GuardrailSettings, computer: Computer) {
   return {
-    approvals: { mode: "smart", smart_policy: computer === "sandbox" ? REVIEW_POLICY + SANDBOX_POLICY : REVIEW_POLICY, deny: DENIED_COMMANDS },
+    approvals: {
+      mode: "smart",
+      smart_policy: computer === "sandbox" ? REVIEW_POLICY + SANDBOX_POLICY : REVIEW_POLICY,
+      deny: DENIED_COMMANDS,
+      timeout: settings.approvalMinutes * 60,
+    },
     auxiliary: { approval: { model: settings.reviewModel } },
   };
 }

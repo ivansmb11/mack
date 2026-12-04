@@ -10,6 +10,8 @@ import { LedgerService } from "../ledger/ledger.service.js";
 import type { RoutineInput } from "./bots.schemas.js";
 import { HermesApi } from "./hermes-api.js";
 import { type Attachment, type AttachmentInput, attachmentKind, buildTurn, extractAttachments, extractDeliverables, resolveAttachment } from "./attachments.js";
+import { type MackConfig, MACK_CONFIG } from "../config/config.js";
+import { type ApprovalRequestEvent, type PendingApproval, PendingApprovals, toPendingApproval } from "../threads/pending-approvals.js";
 import { ThreadsService, toUsage } from "../threads/threads.service.js";
 import { type Origin, readOrigin, withoutRoutineContext, withRoutineContext } from "../threads/turn-text.js";
 import { isSilentReply, type RoutinePost, type RoutineRun, readRoutinePosts, readRuns } from "./routine-runs.js";
@@ -188,6 +190,8 @@ export class BotsService {
     private readonly hermes: HermesApi,
     @Inject(HERMES) private readonly profiles: Hermes,
     private readonly threads: ThreadsService,
+    private readonly approvals: PendingApprovals,
+    @Inject(MACK_CONFIG) private readonly config: MackConfig,
   ) {}
 
   async list(): Promise<BotSummary[]> {
@@ -281,6 +285,10 @@ export class BotsService {
     for await (const { chunk, events } of readSse(upstream.body, CHAT_IDLE_MS)) {
       if (!res.writableEnded && !res.destroyed) res.write(chunk);
       for (const e of events) {
+        if (e.event === "approval.request") {
+          const approval = toPendingApproval(name, "chat", parseEventData<ApprovalRequestEvent>(e.data) ?? {}, this.config.guardrails.approvalMinutes * 60);
+          if (approval) send("mack.approval_deadline", { request_id: approval.requestId, expires_at: approval.expiresAt });
+        }
         if (e.event !== "run.completed") continue;
         const usage = toUsage(parseEventData<{ usage?: HermesUsage }>(e.data)?.usage);
         if (usage) await this.ledger.record(name, model, usage, "chat");
@@ -344,6 +352,12 @@ export class BotsService {
           }
         : { choice, ...(requestId && { request_id: requestId }) };
     await this.hermes.json(name, `${run}/approval`, { method: "POST", json });
+    this.approvals.resolve(runId);
+  }
+
+  async pendingApprovals(name: string): Promise<PendingApproval[]> {
+    await this.dsas.require(name);
+    return this.approvals.list(name);
   }
 
   async stopRun(name: string, runId: string): Promise<void> {

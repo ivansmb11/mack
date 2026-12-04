@@ -20,7 +20,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     expect((await t.api.post("/api/agents", dsaSpec({ name: "dev" }))).status).toBe(201);
 
     const config = profileConfig("dev");
-    expect(config.approvals).toEqual({ mode: "smart", smart_policy: REVIEW_POLICY + SANDBOX_POLICY, deny: DENIED_COMMANDS });
+    expect(config.approvals).toEqual({ mode: "smart", smart_policy: REVIEW_POLICY + SANDBOX_POLICY, deny: DENIED_COMMANDS, timeout: 900 });
     expect(config.auxiliary.approval.model).toBe("cheap-model");
     expect(config.terminal).toMatchObject({
       backend: "docker",

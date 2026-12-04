@@ -25,6 +25,8 @@ describe("Mack's own token", () => {
     expect((await t.http.delete("/api/agents/finanzas").set(MACK)).status).toBe(403);
     expect((await t.http.post("/api/bots/finanzas/screen/ticket").set(MACK)).status).toBe(403);
     expect((await t.http.post("/v1/chat/completions").set(MACK).send({})).status).toBe(403);
+    expect((await t.http.get("/api/bots/finanzas/approvals").set(MACK)).status).toBe(403);
+    expect((await t.http.post("/api/bots/finanzas/runs/run_1/approval").set(MACK).send({ choice: "once" })).status).toBe(403);
   });
 
   it("can't give a bot Iván's Mac or local MCP servers", async () => {

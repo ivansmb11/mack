@@ -8,6 +8,9 @@ import { HERMES, type Hermes } from "../hermes/hermes.js";
 import type { Usage } from "../ledger/ledger.schemas.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { parseEventData, readSse } from "../bots/sse.js";
+import { type MackConfig, MACK_CONFIG } from "../config/config.js";
+import { type ApprovalRequestEvent, PendingApprovals, toPendingApproval } from "./pending-approvals.js";
 import { TurnQueue } from "./turn-queue.js";
 import { type Origin, type OriginKind, withOrigin, withRoutineContext } from "./turn-text.js";
 
@@ -83,7 +86,14 @@ export class ThreadsService implements OnApplicationBootstrap {
     private readonly hermes: HermesApi,
     private readonly prisma: PrismaService,
     @Inject(HERMES) private readonly profiles: Hermes,
+    @Inject(MACK_CONFIG) private readonly config: MackConfig,
+    private readonly approvals: PendingApprovals,
   ) {}
+
+  /** A turn may sit silent while Hermes holds it for an approval, so it gets that long on top of its own time. */
+  private get turnTimeoutMs() {
+    return TURN_TIMEOUT_MS + this.config.guardrails.approvalMinutes * 60_000;
+  }
 
   onApplicationBootstrap() {
     void this.resume().catch((err: Error) => this.logger.error(`No pude retomar turnos: ${err.message}`));
@@ -190,16 +200,16 @@ export class ThreadsService implements OnApplicationBootstrap {
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
-        res = await this.hermes.request(turn.agent, `/api/sessions/${thread}/chat`, {
+        res = await this.hermes.request(turn.agent, `/api/sessions/${thread}/chat/stream`, {
           method: "POST",
           json: { message, author: { id: "mack", name: "Mack" } },
-          signal: AbortSignal.timeout(TURN_TIMEOUT_MS),
+          signal: AbortSignal.timeout(this.turnTimeoutMs),
         });
       } catch (err) {
         if (!isGatewayDown(err)) throw err;
         lastError = (err as Error).message;
       }
-      if (res && !isGatewayHiccup(res.status)) return this.readReply(turn, res, recovered);
+      if (res && !isGatewayHiccup(res.status)) return this.readReply(turn, thread, res, recovered);
       if (res) lastError = `HTTP ${res.status}: ${await res.text()}`;
 
       const delay = this.retryDelaysMs[attempt];
@@ -210,15 +220,42 @@ export class ThreadsService implements OnApplicationBootstrap {
     }
   }
 
-  private async readReply(turn: Turn, res: Response, recovered: boolean): Promise<BackgroundTurn> {
-    const text = await res.text();
-    if (!res.ok) return { status: "error", content: `HTTP ${res.status}: ${text}` };
-    const reply = JSON.parse(text) as { status?: string; message?: { content?: string }; usage?: SessionUsage };
-    const usage = toUsage(reply.usage);
+  /**
+   * Reads the turn's stream so an approval the bot asks for reaches Iván while Hermes holds the turn for it. If the
+   * stream breaks after Hermes took the turn, the bot keeps working, so the reply is collected from the thread.
+   */
+  private async readReply(turn: Turn, thread: string, res: Response, recovered: boolean): Promise<BackgroundTurn> {
+    if (!res.ok || !res.body) return { status: "error", content: `HTTP ${res.status}: ${await res.text()}` };
+    const during = (turn.origin as unknown as Origin).label;
+    const runs = new Set<string>();
+    let content = "";
+    let usage: Usage | undefined;
+    let failure: string | undefined;
+    try {
+      for await (const { events } of readSse(res.body, this.turnTimeoutMs)) {
+        for (const e of events) {
+          const data = parseEventData<Record<string, unknown>>(e.data) ?? {};
+          if (typeof data.run_id === "string") runs.add(data.run_id);
+          if (e.event === "approval.request") {
+            const approval = toPendingApproval(turn.agent, during, data as ApprovalRequestEvent, this.config.guardrails.approvalMinutes * 60);
+            if (approval) this.approvals.add(approval);
+          } else if (e.event === "approval.responded" && typeof data.run_id === "string") this.approvals.resolve(data.run_id);
+          else if (e.event === "assistant.completed") content = String(data.content ?? "");
+          else if (e.event === "run.completed") usage = toUsage(data.usage as SessionUsage | undefined);
+          else if (e.event === "run.failed" || e.event === "run.cancelled") failure = String(data.error ?? e.event);
+          else if (e.event === "error") failure = String(data.message ?? "Hermes falló");
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Se cortó el stream de ${turn.agent} (${(err as Error).message}); busco la respuesta en su hilo`);
+      return this.awaitReply(turn.agent, thread, turn.id);
+    } finally {
+      for (const run of runs) this.approvals.resolve(run);
+    }
     const agent = await this.dsas.get(turn.agent);
     if (usage && agent) await this.ledger.record(turn.agent, agent.model, usage, recovered ? `${turn.source}:resumed` : turn.source);
-    const content = reply.message?.content ?? "";
-    return { status: reply.status === "failed" || reply.status === "error" ? "error" : "ok", content, usage };
+    if (failure && !content) return { status: "error", content: failure, usage };
+    return { status: failure ? "error" : "ok", content, usage };
   }
 
   /** Hermes got the turn but hadn't answered when the connection dropped; it keeps working, so wait for the reply. */

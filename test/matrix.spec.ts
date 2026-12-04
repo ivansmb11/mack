@@ -40,8 +40,8 @@ describe("Matrix", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ agent: "finanzas", status: "ok", content: "listo" });
-    const chat = calls.find((c) => c.url.endsWith("/chat"))!;
-    expect(chat.url).toBe("http://127.0.0.1:8642/p/finanzas/api/sessions/mack-finanzas/chat");
+    const chat = calls.find((c) => c.url.endsWith("/chat/stream"))!;
+    expect(chat.url).toBe("http://127.0.0.1:8642/p/finanzas/api/sessions/mack-finanzas/chat/stream");
     const key = t.get<DsaService>(DsaService).apiKey("finanzas");
     expect((chat.init!.headers as Record<string, string>).authorization).toBe(`Bearer ${key}`);
     expect(hermes.turns[0]).toMatchObject({ session: "mack-finanzas", author: "Mack" });
@@ -84,7 +84,7 @@ describe("Matrix", () => {
     const slow = sessionHermes(() => "ok");
     t = await createTestApp({
       fetch: async (url, init) => {
-        if (!String(url).endsWith("/chat")) return slow.fetch(url, init);
+        if (!String(url).endsWith("/chat/stream")) return slow.fetch(url, init);
         peak = Math.max(peak, ++active);
         await new Promise((r) => setTimeout(r, 20));
         active--;

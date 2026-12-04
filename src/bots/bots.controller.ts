@@ -64,6 +64,11 @@ export class BotsController {
     return this.bots.chat(name, message, attachments, res);
   }
 
+  @Get(":name/approvals")
+  pendingApprovals(@Param("name") name: string) {
+    return this.bots.pendingApprovals(name);
+  }
+
   @Post(":name/runs/:runId/approval")
   @HttpCode(204)
   approve(@Param("name") name: string, @Param("runId") runId: string, @Body({ schema: ApprovalSchema }) body: z.output<typeof ApprovalSchema>) {
