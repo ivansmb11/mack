@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConflictException, Inject, Injectable, NotFoundException, type OnApplicationBootstrap } from "@nestjs/common";
 import { parse } from "yaml";
+import { orchestratorToken } from "../auth/orchestrator-policy.js";
 import { MACK_TOKEN } from "../auth/token.guard.js";
 import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../config/config.js";
 import type { Agent, AgentKind, Prisma } from "../generated/prisma/client.js";
@@ -17,6 +18,9 @@ import { recommendLook } from "./avatars.js";
 import { type AgentPatch, type AgentSpec, AgentSpecSchema, loadTemplates } from "./dsa.schemas.js";
 
 export type AgentRecord = Omit<Agent, "domains" | "spec"> & { domains: string[] };
+
+/** Mack's MCP server entry in its config.yaml: the bridge back to this control plane. */
+const MCP_BRIDGE = "mack";
 
 /** Only the key belongs in a named profile's .env; enabling a listener there would conflict with the host gateway. */
 const LISTENER_ENV_KEYS = ["API_SERVER_ENABLED", "API_SERVER_HOST", "API_SERVER_PORT"];
@@ -132,6 +136,20 @@ export class DsaService implements OnApplicationBootstrap {
     await this.syncContracts();
     // Bots only read their computer and screen settings when the gateway starts.
     if ((await this.syncGuardrails()).length) this.reloader.schedule("guardrails al arrancar");
+    if (await this.syncOrchestratorBridge()) this.reloader.schedule("token acotado de Mack");
+  }
+
+  /** Puts the scoped orchestrator token on Mack's MCP bridge; profiles made before it carried the full MACK_TOKEN. */
+  async syncOrchestratorBridge(): Promise<boolean> {
+    const mack = await this.get(this.config.hermes.orchestrator);
+    if (!mack) return false;
+    const path = join(this.hermes.profileDir(mack.name), "config.yaml");
+    if (!existsSync(path)) return false;
+    const bridge = (parse(readFileSync(path, "utf8")) as { mcp_servers?: Record<string, { env?: Record<string, string> }> } | null)?.mcp_servers?.[MCP_BRIDGE];
+    const scoped = orchestratorToken(this.token);
+    if (!bridge || bridge.env?.MACK_TOKEN === scoped) return false;
+    patchConfigYaml(path, { mcp_servers: { [MCP_BRIDGE]: { env: { MACK_TOKEN: scoped } } } });
+    return true;
   }
 
   /** Writes the auto-review policy and each bot's computer into its config.yaml; returns the names it touched. */
@@ -207,10 +225,10 @@ export class DsaService implements OnApplicationBootstrap {
         ...spec,
         skillDirs: [join(PROJECT_ROOT, "hermes/skills")],
         mcpServers: {
-          mack: {
+          [MCP_BRIDGE]: {
             command: process.execPath,
             args: [join(PROJECT_ROOT, "dist/mcp.js")],
-            env: { MACK_URL: `http://${host}:${port}`, MACK_TOKEN: this.token },
+            env: { MACK_URL: `http://${host}:${port}`, MACK_TOKEN: orchestratorToken(this.token) },
           },
         },
       },

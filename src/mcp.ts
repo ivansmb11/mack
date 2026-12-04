@@ -45,7 +45,7 @@ server.registerTool(
         computer: z
           .enum(["mac", "sandbox"])
           .optional()
-          .describe("Dónde corren su terminal, archivos y navegador. Default sandbox: su propio contenedor. mac solo si necesita algo que solo hay en la Mac de Iván"),
+          .describe("Dónde corren su terminal, archivos y navegador. Default sandbox: su propio contenedor. mac lo elige solo Iván desde el dashboard; con tu token se rechaza"),
         avatar: z
           .enum(AVATAR_IDS)
           .optional()
@@ -205,8 +205,8 @@ server.registerTool(
   "dsa_set_computer",
   {
     description:
-      "Mueve la terminal, archivos y navegador de un bot entre su propio contenedor (sandbox) y la Mac de Iván (mac). " +
-      "El cambio aplica cuando Hermes esté libre; ningún turno se interrumpe.",
+      "Mueve la terminal, archivos y navegador de un bot a su propio contenedor (sandbox). Pasarlo a la Mac de Iván (mac) " +
+      "solo lo puede hacer Iván desde el perfil del bot. El cambio aplica cuando Hermes esté libre; ningún turno se interrumpe.",
     inputSchema: { agent: z.string(), computer: z.enum(["mac", "sandbox"]) },
   },
   async ({ agent, computer }) => asText(await api("PATCH", `/api/bots/${agent}`, { computer })),
@@ -296,7 +296,7 @@ server.registerTool(
 server.registerTool(
   "ledger_set_budget",
   {
-    description: "Fija el presupuesto mensual de un agente. Matrix rechaza tareas cuando se excede.",
+    description: "Fija o baja el presupuesto mensual de un agente; subirlo o quitarlo solo lo puede hacer Iván. Matrix rechaza tareas cuando se excede.",
     inputSchema: { agent: z.string(), monthlyTokens: z.number().optional(), monthlyUsd: z.number().optional() },
   },
   async ({ agent, ...budget }) => asText(await api("PUT", `/api/ledger/budgets/${agent}`, budget)),

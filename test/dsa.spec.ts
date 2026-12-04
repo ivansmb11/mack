@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { orchestratorToken } from "../src/auth/orchestrator-policy.js";
 import { DSA_CONTRACT, DsaService, withCurrentContract } from "../src/dsa/dsa.service.js";
 import { readEnvFile } from "../src/hermes/hermes.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
@@ -77,16 +78,16 @@ describe("DSA creation", () => {
     expect((await t.api.post("/api/agents", dsaSpec({ name: "x2", packs: ["nope"] }))).status).toBe(400);
   });
 
-  it("provisions Mack without leaking MACK_TOKEN into the database", async () => {
+  it("provisions Mack with its own narrower token, kept out of the database", async () => {
     t = await createTestApp();
     const res = await t.api.post("/api/orchestrator/init", { start: false });
     expect(res.body).toMatchObject({ name: "mack", kind: "orchestrator" });
     expect(t.hermes.served("mack")).toBe(false);
 
     const config = parse(readFileSync(join(t.hermes.profileDir("mack"), "config.yaml"), "utf8"));
-    expect(config.mcp_servers.mack.env.MACK_TOKEN).toBe("t".repeat(64));
+    expect(config.mcp_servers.mack.env.MACK_TOKEN).toBe(orchestratorToken("t".repeat(64)));
     const stored = await t.get<PrismaService>(PrismaService).agent.findUnique({ where: { name: "mack" } });
-    expect(JSON.stringify(stored!.spec)).not.toContain("t".repeat(64));
+    expect(JSON.stringify(stored!.spec)).not.toContain(orchestratorToken("t".repeat(64)));
     expect(readFileSync(join(t.hermes.profileDir("mack"), "SOUL.md"), "utf8")).not.toMatch(/Cómo trabajas en Mack/);
 
     expect((await t.api.delete("/api/agents/mack")).status).toBe(409);

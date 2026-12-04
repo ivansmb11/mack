@@ -14,11 +14,11 @@ metadata:
 |---|---|
 | ¿Cuánto llevo este mes? | `ledger_summary` |
 | Alta o cambio de una suscripción | `ledger_upsert_subscription` |
-| Subir o bajar el límite de un agente | `ledger_set_budget` |
+| Poner o bajar el límite de un agente (subirlo o quitarlo lo hace Iván en el Ledger) | `ledger_set_budget` |
 
 ## Procedimiento ante "Budget exceeded"
 1. Avísale a Iván qué agente lo excedió y cuánto lleva (`ledger_summary`).
-2. Ofrécele opciones: subir el presupuesto, hacer la tarea tú o esperar al mes siguiente.
+2. Ofrécele opciones: que él suba el presupuesto en el Ledger del dashboard, hacer la tarea tú o esperar al mes siguiente.
 3. Solo ejecuta `ledger_set_budget` si Iván lo pide explícitamente.
 
 ## Respuesta a "¿cuánto llevo?"

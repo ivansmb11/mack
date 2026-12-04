@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { type MackConfig, MACK_CONFIG } from "../config/config.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { BudgetExceededError } from "./budget-exceeded.error.js";
@@ -50,8 +50,15 @@ export class LedgerService {
     return { tokens: tokens(all._sum), usd: all._sum.costUsd ?? 0, unpricedTokens: tokens(unpriced._sum) };
   }
 
-  async setBudget(agent: string, budget: BudgetInput): Promise<void> {
+  /** Without `mayRaise` a budget can be added or tightened, never loosened: a limit only Iván can lift. */
+  async setBudget(agent: string, budget: BudgetInput, { mayRaise = true } = {}): Promise<void> {
     if (!(await this.prisma.agent.findUnique({ where: { name: agent } }))) throw new NotFoundException(`Agent "${agent}" not found`);
+    if (!mayRaise) {
+      const current = await this.getBudget(agent);
+      const loosens = (now: number | null | undefined, next: number | null) => now != null && (next === null || next > now);
+      if (current && (loosens(current.monthlyTokens, budget.monthlyTokens) || loosens(current.monthlyUsd, budget.monthlyUsd)))
+        throw new ForbiddenException(`Solo Iván puede subir o quitar el presupuesto de ${agent}.`);
+    }
     await this.prisma.budget.upsert({ where: { agentName: agent }, create: { agentName: agent, ...budget }, update: budget });
   }
 

@@ -1,4 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Put } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Put, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { requestScope } from "../auth/token.guard.js";
 import { type BudgetInput, BudgetSchema, type SubscriptionInput, SubscriptionSchema } from "./ledger.schemas.js";
 import { LedgerService } from "./ledger.service.js";
 
@@ -33,8 +35,8 @@ export class LedgerController {
   }
 
   @Put("budgets/:agent")
-  async setBudget(@Param("agent") agent: string, @Body({ schema: BudgetSchema }) budget: BudgetInput) {
-    await this.ledger.setBudget(agent, budget);
+  async setBudget(@Param("agent") agent: string, @Body({ schema: BudgetSchema }) budget: BudgetInput, @Req() req: Request) {
+    await this.ledger.setBudget(agent, budget, { mayRaise: requestScope(req) === "owner" });
     return budget;
   }
 }
