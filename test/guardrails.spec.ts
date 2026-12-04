@@ -32,6 +32,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
       cwd: "/workspace",
     });
     expect(config.bot_desktop).toMatchObject({ placement: "terminal" });
+    expect(config.platform_toolsets.api_server).toContain("computer_use");
     expect(config.browser.headed).toBe(true);
     expect((await t.api.get("/api/agents")).body.find((a: { name: string }) => a.name === "dev").computer).toBe("sandbox");
   });
@@ -42,6 +43,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     const config = profileConfig("dev");
     expect(config.terminal.backend).toBe("local");
     expect(config.browser.headed).toBe(false);
+    expect(config.platform_toolsets?.api_server ?? []).not.toContain("computer_use");
     expect(config.approvals.mode).toBe("smart");
   });
 
@@ -51,6 +53,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
 
     expect((await t.api.patch("/api/bots/dev", { computer: "mac" })).body.computer).toBe("mac");
     expect(profileConfig("dev").terminal.backend).toBe("local");
+    expect(profileConfig("dev").platform_toolsets.api_server).not.toContain("computer_use");
     await t.get<GatewayReloader>(GatewayReloader).flush();
     expect(t.hermes.gatewayRestarts).toBe(1);
 

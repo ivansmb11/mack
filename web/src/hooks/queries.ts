@@ -392,10 +392,10 @@ export const useScreen = (name: string, enabled = true) =>
 
 export function useScreenMutations(name: string) {
   const qc = useQueryClient();
-  const action = (path: "start" | "takeover" | "handback") => ({
+  const action = (path: "takeover" | "handback") => ({
     mutationFn: () => post<ScreenStatus>(`/api/bots/${name}/screen/${path}`),
     onSuccess: (status: ScreenStatus) => qc.setQueryData(keys.screen(name), status),
     onError: fail,
   });
-  return { start: useMutation(action("start")), takeOver: useMutation(action("takeover")), handBack: useMutation(action("handback")) };
+  return { takeOver: useMutation(action("takeover")), handBack: useMutation(action("handback")) };
 }

@@ -171,7 +171,6 @@ export function fakeDisplay() {
     running,
     holders,
     status,
-    start: async (bot) => (running.add(bot), status(bot)),
     takeOver: async (bot) => (holders.set(bot, "human"), status(bot)),
     handBack: async (bot) => (holders.set(bot, "agent"), status(bot)),
   };

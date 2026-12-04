@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { MACK_TOKEN } from "../auth/token.guard.js";
 import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../config/config.js";
 import type { Agent, AgentKind, Prisma } from "../generated/prisma/client.js";
-import { HERMES, type Hermes, patchConfigYaml, readEnvFile, writeEnvFile } from "../hermes/hermes.js";
+import { apiToolsets, HERMES, type Hermes, patchConfigYaml, readEnvFile, writeEnvFile } from "../hermes/hermes.js";
 import { GatewayReloader } from "../hermes/gateway-reloader.js";
 import { type Computer, computerConfig, reviewConfig } from "./guardrails.js";
 import { SANDBOXES, type Sandboxes } from "./sandboxes.js";
@@ -134,7 +134,8 @@ export class DsaService implements OnApplicationBootstrap {
       if (!existsSync(path)) continue;
       const before = readFileSync(path, "utf8");
       patchConfigYaml(path, this.guardrails(agent.name, agent.computer as Computer));
-      if (readFileSync(path, "utf8") !== before) touched.push(agent.name);
+      const toolsetChanged = await this.syncComputerUse(agent.name, agent.computer as Computer);
+      if (toolsetChanged || readFileSync(path, "utf8") !== before) touched.push(agent.name);
     }
     return touched;
   }
@@ -145,6 +146,7 @@ export class DsaService implements OnApplicationBootstrap {
     if (agent.computer === computer) return agent;
     await this.prisma.agent.update({ where: { name }, data: { computer } });
     patchConfigYaml(join(this.hermes.profileDir(name), "config.yaml"), this.guardrails(name, computer));
+    await this.syncComputerUse(name, computer);
     this.reloader.schedule(`computadora de ${name}`);
     return this.require(name);
   }
@@ -152,6 +154,17 @@ export class DsaService implements OnApplicationBootstrap {
   /** Config for a profile on the given computer; evals use it to box in a clone of a bot that runs on the Mac. */
   guardrailsFor(profileDir: string, computer: Computer) {
     return { ...reviewConfig(this.config.guardrails), ...computerConfig(computer, profileDir, this.config.guardrails) };
+  }
+
+  /**
+   * Bots reach Hermes through its API server, whose platform leaves computer_use off by default. It belongs on the
+   * bot's own screen; on the Mac it would drive Iván's real desktop. Resolves true when it changed anything.
+   */
+  private async syncComputerUse(name: string, computer: Computer): Promise<boolean> {
+    const wanted = computer === "sandbox";
+    if ((apiToolsets(this.hermes.profileDir(name))?.includes("computer_use") ?? false) === wanted) return false;
+    await this.hermes.setApiToolset(name, "computer_use", wanted);
+    return true;
   }
 
   private guardrails(name: string, computer: Computer) {
@@ -250,6 +263,7 @@ export class DsaService implements OnApplicationBootstrap {
       ...(Object.keys(spec.mcpServers).length ? { mcp_servers: spec.mcpServers } : {}),
       ...this.guardrails(spec.name, computer),
     });
+    await this.syncComputerUse(spec.name, computer);
 
     const envPath = join(dir, ".env");
     writeEnvFile(

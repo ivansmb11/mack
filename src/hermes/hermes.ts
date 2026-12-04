@@ -21,6 +21,16 @@ export interface Hermes {
   park(name: string): Promise<void>;
   /** Graceful: in-flight turns finish first. Bots only discover MCP servers when the gateway starts. */
   restartGateway(): Promise<void>;
+  /** Turns a toolset on or off for the API server, the platform Mack talks to bots through. */
+  setApiToolset(name: string, toolset: string, enabled: boolean): Promise<void>;
+}
+
+/** Hermes keeps each platform's toolsets here once any of them was changed from the defaults. */
+export function apiToolsets(profileDir: string): string[] | null {
+  const path = join(profileDir, "config.yaml");
+  if (!existsSync(path)) return null;
+  const config = parse(readFileSync(path, "utf8")) as { platform_toolsets?: { api_server?: string[] } } | null;
+  return config?.platform_toolsets?.api_server ?? null;
 }
 
 /** Documented provisioning hook: a profile created with this marker stays offline until `gateway start`. */
@@ -37,6 +47,8 @@ export function cliHermes(bin: string, home: string): Hermes {
     serve: async (name) => void (await hermes("-p", name, "gateway", "start")),
     park: async (name) => writeFileSync(join(profileDir(name), PARKED_MARKER), ""),
     restartGateway: async () => void (await hermes("gateway", "restart")),
+    setApiToolset: async (name, toolset, enabled) =>
+      void (await hermes("-p", name, "tools", enabled ? "enable" : "disable", toolset, "--platform", "api_server")),
   };
 }
 
@@ -60,6 +72,10 @@ export function fakeHermes(home: string): Hermes & { served(name: string): boole
     },
     serve: async (name) => rmSync(marker(name), { force: true }),
     park: async (name) => writeFileSync(marker(name), ""),
+    async setApiToolset(name, toolset, enabled) {
+      const current = (apiToolsets(profileDir(name)) ?? []).filter((t) => t !== toolset);
+      patchConfigYaml(join(profileDir(name), "config.yaml"), { platform_toolsets: { api_server: enabled ? [...current, toolset] : current } });
+    },
   };
 }
 

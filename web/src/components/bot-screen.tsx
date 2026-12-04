@@ -1,5 +1,5 @@
 import RFB from "@novnc/novnc";
-import { Hand, Loader2, Maximize2, Monitor, MousePointer2, Power } from "lucide-react";
+import { Hand, Loader2, Maximize2, Monitor, MousePointer2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -101,7 +101,6 @@ function ControlBar({ bot }: { bot: string }) {
 /** The Pantalla tab: what the bot is doing on its own computer, live, with a takeover for logins, 2FA and payments. */
 export function ScreenTab({ bot, sandboxed }: { bot: string; sandboxed: boolean }) {
   const screen = useScreen(bot, sandboxed);
-  const { start } = useScreenMutations(bot);
   const [expanded, setExpanded] = useState(false);
 
   if (!sandboxed)
@@ -118,15 +117,8 @@ export function ScreenTab({ bot, sandboxed }: { bot: string; sandboxed: boolean 
       <div className="space-y-3 pt-6 text-center">
         <Monitor className="text-muted-foreground mx-auto size-10" />
         <p className="text-sm">La pantalla está apagada.</p>
-        <p className="text-muted-foreground text-xs">Se prende sola cuando {bot} usa la compu o el navegador, y se apaga tras 20 minutos sin uso.</p>
-        {blocker ? (
-          <p className="text-destructive text-xs">{blocker}</p>
-        ) : (
-          <Button size="sm" onClick={() => start.mutate()} disabled={start.isPending}>
-            {start.isPending ? <Loader2 className="animate-spin" /> : <Power />}
-            Prender pantalla
-          </Button>
-        )}
+        <p className="text-muted-foreground text-xs">Se prende sola cuando {bot} usa la compu o el navegador, y se apaga tras 20 minutos sin uso. Pídele algo visual, como "abre example.com".</p>
+        {blocker && <p className="text-destructive text-xs">{blocker}</p>}
       </div>
     );
 

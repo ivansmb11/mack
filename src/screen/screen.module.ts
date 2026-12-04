@@ -8,7 +8,6 @@ import { RFB_CONNECTOR, ScreenService } from "./screen.service.js";
 
 const dryRunDisplay: Display = {
   status: async () => ({ running: false, blocker: "MACK_DRY_RUN", holder: "agent", geometry: "1440x900" }),
-  start: async () => ({ running: false, blocker: "MACK_DRY_RUN", holder: "agent", geometry: "1440x900" }),
   takeOver: async () => ({ running: false, blocker: "MACK_DRY_RUN", holder: "human", geometry: "1440x900" }),
   handBack: async () => ({ running: false, blocker: "MACK_DRY_RUN", holder: "agent", geometry: "1440x900" }),
 };

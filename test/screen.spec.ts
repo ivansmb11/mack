@@ -48,12 +48,12 @@ describe("A bot's screen", () => {
   let t: TestApp;
   afterEach(() => t?.app.close());
 
-  it("starts, is taken over by Iván and handed back to the bot", async () => {
+  it("is taken over by Iván and handed back to the bot", async () => {
     t = await createTestApp();
     await t.api.post("/api/agents", dsaSpec({ name: "dev" }));
+    t.display.running.add("dev");
 
-    expect((await t.api.get("/api/bots/dev/screen")).body).toMatchObject({ running: false, holder: "agent" });
-    expect((await t.api.post("/api/bots/dev/screen/start")).body).toMatchObject({ running: true });
+    expect((await t.api.get("/api/bots/dev/screen")).body).toMatchObject({ running: true, holder: "agent" });
     expect((await t.api.post("/api/bots/dev/screen/takeover")).body).toMatchObject({ holder: "human" });
     expect((await t.api.post("/api/bots/dev/screen/handback")).body).toMatchObject({ holder: "agent" });
   });
@@ -61,9 +61,9 @@ describe("A bot's screen", () => {
   it("does not exist for a bot that works on the Mac", async () => {
     t = await createTestApp();
     await t.api.post("/api/agents", dsaSpec({ name: "dev", computer: "mac" }));
-    const res = await t.api.post("/api/bots/dev/screen/start");
+    const res = await t.api.post("/api/bots/dev/screen/takeover");
     expect(res.status).toBe(400);
-    expect(t.display.running.has("dev")).toBe(false);
+    expect(t.display.holders.has("dev")).toBe(false);
   });
 
   describe("live stream", () => {

@@ -53,11 +53,6 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.display.status(bot);
   }
 
-  async start(bot: string) {
-    await this.requireSandboxed(bot);
-    return this.display.start(bot);
-  }
-
   async takeOver(bot: string) {
     await this.requireSandboxed(bot);
     return this.display.takeOver(bot);

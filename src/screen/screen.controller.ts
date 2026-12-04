@@ -10,11 +10,6 @@ export class ScreenController {
     return this.screen.status(name);
   }
 
-  @Post("start")
-  start(@Param("name") name: string) {
-    return this.screen.start(name);
-  }
-
   @Post("takeover")
   takeOver(@Param("name") name: string) {
     return this.screen.takeOver(name);

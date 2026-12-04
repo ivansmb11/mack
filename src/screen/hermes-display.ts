@@ -12,10 +12,13 @@ export interface ScreenStatus {
   geometry: string;
 }
 
-/** A bot's screen as Hermes runs it: Xvnc + Xfce inside the bot's sandbox, and the takeover lease. */
+/**
+ * A bot's screen as Hermes runs it: Xvnc + Xfce inside the bot's sandbox, and the takeover lease. There is no start:
+ * display.start runs in the dashboard's process, which builds its own container for the profile instead of using the
+ * gateway's, so the screen only comes up when the bot itself uses computer_use or the browser.
+ */
 export interface Display {
   status(bot: string): Promise<ScreenStatus>;
-  start(bot: string): Promise<ScreenStatus>;
   /** Iván takes the keyboard and mouse; the bot's computer_use and browser tools get `human_has_control`. */
   takeOver(bot: string): Promise<ScreenStatus>;
   handBack(bot: string): Promise<ScreenStatus>;
@@ -107,7 +110,6 @@ export function hermesDisplay(dashboardUrl: string, tokenFile: string): Display 
 
   return {
     status,
-    start: async (bot) => toStatus(await call<HermesStatus>("display.start", { profile: bot })),
     async takeOver(bot) {
       await call("display.lease.acquire", { profile: bot, viewer_id: await viewerFor(bot), reason: "Iván tomó el control desde Mack" });
       return status(bot);
