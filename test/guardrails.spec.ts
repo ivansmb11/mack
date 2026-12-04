@@ -28,8 +28,11 @@ describe("Guardrails: auto-review and each bot's computer", () => {
       container_persistent: true,
       container_memory: 1024,
       docker_volumes: [`${join(t.hermes.profileDir("dev"), "workspace")}:/workspace`],
+      docker_extra_args: ["--runtime=runsc-test"],
       cwd: "/workspace",
     });
+    expect(config.bot_desktop).toMatchObject({ placement: "terminal" });
+    expect(config.browser.headed).toBe(true);
     expect((await t.api.get("/api/agents")).body.find((a: { name: string }) => a.name === "dev").computer).toBe("sandbox");
   });
 
@@ -38,6 +41,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     await t.api.post("/api/agents", dsaSpec({ name: "dev", computer: "mac" }));
     const config = profileConfig("dev");
     expect(config.terminal.backend).toBe("local");
+    expect(config.browser.headed).toBe(false);
     expect(config.approvals.mode).toBe("smart");
   });
 

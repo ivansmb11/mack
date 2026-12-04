@@ -22,6 +22,7 @@ import type {
   JobWorkflow,
   LedgerSummary,
   RouteDecision,
+  ScreenStatus,
   Subscription,
   Trigger,
   TriggerInput,
@@ -37,6 +38,7 @@ type Look = { avatar: string; color: string };
 export const keys = {
   bots: ["bots"],
   bot: (name: string) => ["bots", name],
+  screen: (name: string) => ["bots", name, "screen"],
   messages: (name: string) => ["bots", name, "messages"],
   routines: (name: string) => ["bots", name, "routines"],
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
@@ -382,4 +384,18 @@ export function useGroupMutations() {
       onError: fail,
     }),
   };
+}
+
+/** Polled so the panel notices when the bot's first computer_use call brings the screen up, or Hermes stops it idle. */
+export const useScreen = (name: string, enabled = true) =>
+  useQuery({ queryKey: keys.screen(name), queryFn: () => api<ScreenStatus>(`/api/bots/${name}/screen`), refetchInterval: 4_000, enabled });
+
+export function useScreenMutations(name: string) {
+  const qc = useQueryClient();
+  const action = (path: "start" | "takeover" | "handback") => ({
+    mutationFn: () => post<ScreenStatus>(`/api/bots/${name}/screen/${path}`),
+    onSuccess: (status: ScreenStatus) => qc.setQueryData(keys.screen(name), status),
+    onError: fail,
+  });
+  return { start: useMutation(action("start")), takeOver: useMutation(action("takeover")), handBack: useMutation(action("handback")) };
 }

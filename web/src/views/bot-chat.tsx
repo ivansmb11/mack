@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CalendarClock, Loader2, PanelRight, Paperclip, ShieldAlert, Square, Users, Workflow, Wrench, Zap } from "lucide-react";
+import { ArrowUp, CalendarClock, Loader2, Monitor, PanelRight, Paperclip, ShieldAlert, Square, Users, Workflow, Wrench, Zap } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AvatarState } from "open-bot-avatar";
@@ -378,7 +378,7 @@ export function BotChatView({ name }: { name: string }) {
           </div>
         )}
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4">
-          <div className="w-20" />
+          <div className="w-28" />
           <button
             onClick={() => setPanel(panel === "perfil" ? null : "perfil")}
             className="hover:bg-accent flex min-w-0 items-center gap-2 rounded-full border px-3 py-1 transition-colors"
@@ -387,7 +387,12 @@ export function BotChatView({ name }: { name: string }) {
             <span className="truncate font-medium">{name}</span>
             <StatusDot up={up} />
           </button>
-          <div className="flex w-20 justify-end gap-1">
+          <div className="flex w-28 justify-end gap-1">
+            {bot?.computer === "sandbox" && (
+              <Button variant="ghost" size="icon" aria-label="Pantalla" aria-pressed={panel === "pantalla"} onClick={() => setPanel(panel === "pantalla" ? null : "pantalla")}>
+                <Monitor />
+              </Button>
+            )}
             <Button variant="ghost" size="icon" aria-label="Rutinas" aria-pressed={panel === "rutinas"} onClick={() => setPanel(panel === "rutinas" ? null : "rutinas")}>
               <CalendarClock />
             </Button>

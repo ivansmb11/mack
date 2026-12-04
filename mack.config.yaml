@@ -57,8 +57,11 @@ pricing: {}
 guardrails:
   # Reviews commands Hermes flags as dangerous before anyone asks Iván.
   reviewModel: claude-haiku-5-5
-  # A bot set to computer "sandbox" runs its terminal, files and browser in its own container (Colima).
+  # A bot set to computer "sandbox" runs its terminal, files, browser and screen in its own container
+  # (Colima VM mack-bots), under gVisor. Hermes recreates a container when the image changes but not when
+  # the runtime does: after changing `runtime`, remove the bots' containers (`~/.mack/bin/bots-docker rm -f`).
   sandbox:
-    image: nousresearch/hermes-sandbox:desktop
+    image: mack-sandbox:desktop
+    runtime: io.containerd.runsc.v1
     cpus: 1
-    memoryMb: 1536
+    memoryMb: 2560

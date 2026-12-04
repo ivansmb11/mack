@@ -103,7 +103,7 @@ render "$ROOT/infra/launchd/dev.ivanmendoza.mack-bots-vm.plist.template" > "$LAU
 "$ROOT/infra/colima/start-bots-vm.sh"
 reload_agent dev.ivanmendoza.mack-bots-vm
 env_set "$HOME/.hermes/.env" HERMES_DOCKER_BINARY "$DATA/bin/bots-docker"
-"$DATA/bin/bots-docker" pull nousresearch/hermes-sandbox:desktop
+"$DATA/bin/bots-docker" build --pull -t mack-sandbox:desktop "$ROOT/infra/sandbox"
 
 hermes config set gateway.multiplex_profiles true
 hermes gateway install

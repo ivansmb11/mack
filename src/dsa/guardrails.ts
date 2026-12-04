@@ -7,7 +7,7 @@ export type Computer = (typeof COMPUTERS)[number];
 export interface GuardrailSettings {
   /** Cheap model that reviews flagged commands before anyone asks Iván (Grok Bot's auto-review). */
   reviewModel: string;
-  sandbox: { image: string; cpus: number; memoryMb: number };
+  sandbox: { image: string; cpus: number; memoryMb: number; runtime: string | null };
 }
 
 /**
@@ -21,6 +21,8 @@ export const REVIEW_POLICY = `Context: this agent is one of Iván's personal ass
 - ESCALATE payments, purchases, bookings, transfers or anything that spends money.
 - ESCALATE sending messages, emails, posts or calendar invites to other people.
 - ESCALATE deleting or overwriting files outside the agent's own profile, workspace and /tmp; git push --force; changes to ~/.hermes, ~/.mack or the Mack repository; launchctl, sudo, system settings, killing processes it did not start.`;
+
+export const SCREEN_IDLE_STOP_MINUTES = 20;
 
 /** Hard blocks: these globs deny the command even if the reviewer would approve it. */
 export const DENIED_COMMANDS = [
@@ -41,10 +43,16 @@ export function reviewConfig(settings: GuardrailSettings) {
 /**
  * The sandbox is one persistent Docker container per bot (Hermes scopes it to the profile). The bot's own
  * workspace is mounted so its files survive and stay visible from the Mac; nothing else of the Mac is.
- * Inside it Hermes skips the approval guards: the container is the boundary.
+ * Inside it Hermes skips the approval guards: the container is the boundary, so it runs under gVisor
+ * (its own kernel per bot) inside the bots' VM.
+ *
+ * The container also hosts the bot's screen (Xfce over VNC, watched and taken over from Mack's Pantalla
+ * tab): computer_use and the headed browser act there. Hermes brings it up on the first call that needs it
+ * and stops it once idle, because an open screen with Chromium costs ~1–1.5 GB.
  */
 export function computerConfig(computer: Computer, profileDir: string, settings: GuardrailSettings) {
-  if (computer === "mac") return { terminal: { backend: "local" } };
+  // A headed browser on the Mac would open windows on Iván's own screen.
+  if (computer === "mac") return { terminal: { backend: "local" }, browser: { headed: false } };
   return {
     terminal: {
       backend: "docker",
@@ -53,7 +61,10 @@ export function computerConfig(computer: Computer, profileDir: string, settings:
       container_cpu: settings.sandbox.cpus,
       container_memory: settings.sandbox.memoryMb,
       docker_volumes: [`${join(profileDir, "workspace")}:/workspace`],
+      docker_extra_args: settings.sandbox.runtime ? [`--runtime=${settings.sandbox.runtime}`] : [],
       cwd: "/workspace",
     },
+    bot_desktop: { placement: "terminal", idle_stop_minutes: SCREEN_IDLE_STOP_MINUTES },
+    browser: { headed: true },
   };
 }

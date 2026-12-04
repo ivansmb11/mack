@@ -290,3 +290,12 @@ export interface EvalRun {
   startedAt: string;
   finishedAt: string | null;
 }
+
+export interface ScreenStatus {
+  running: boolean;
+  /** Why the screen can't start now (missing packages, low memory), or null. */
+  blocker: string | null;
+  /** Who drives the screen: the bot, or Iván after taking over. */
+  holder: "agent" | "human";
+  geometry: string;
+}

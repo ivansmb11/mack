@@ -15,6 +15,7 @@ import { MatrixModule } from "./matrix/matrix.module.js";
 import { OpenAiModule } from "./openai/openai.module.js";
 import { PacksModule } from "./packs/packs.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
+import { ScreenModule } from "./screen/screen.module.js";
 import { WebController } from "./web/web.controller.js";
 import { ZodErrorFilter } from "./zod-error.filter.js";
 
@@ -41,6 +42,7 @@ class AuthModule {}
     MatrixModule,
     FactoryModule,
     OpenAiModule,
+    ScreenModule,
   ],
   controllers: [WebController],
   providers: [

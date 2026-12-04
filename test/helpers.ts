@@ -16,6 +16,9 @@ import { FETCH, type Fetch } from "../src/matrix/fetch.js";
 import { configureApp } from "../src/main.js";
 import { ThreadsService } from "../src/threads/threads.service.js";
 import { SANDBOXES } from "../src/dsa/sandboxes.js";
+import { DISPLAY, type Display, type LeaseHolder } from "../src/screen/hermes-display.js";
+import type { RfbConnector } from "../src/screen/rfb-relay.js";
+import { RFB_CONNECTOR } from "../src/screen/screen.service.js";
 import { loadPacks } from "../src/packs/packs.js";
 import { PacksService } from "../src/packs/packs.service.js";
 
@@ -37,6 +40,7 @@ export interface TestAppOptions {
   runner?: AgentRunner;
   janitor?: () => Promise<number>;
   maxConcurrent?: number;
+  rfbConnector?: RfbConnector;
 }
 
 export async function createTestApp(opts: TestAppOptions = {}) {
@@ -64,7 +68,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       skillPacks: ["demo"],
       repoRoots: [repos],
     },
-    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, docker: "docker-test" } },
+    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, runtime: "runsc-test", docker: "docker-test" } },
     pricing: opts.pricing ?? {},
   };
   const hermes = fakeHermes(config.hermes.home);
@@ -88,6 +92,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
   };
 
   const sandboxes = { removed: [] as string[], pruned: 0, remove: async (dir: string) => (sandboxes.removed.push(dir), 1), prune: async () => (sandboxes.pruned++, 0) };
+  const display = fakeDisplay();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MACK_CONFIG).useValue(config)
     .overrideProvider(MACK_TOKEN).useValue(TOKEN)
@@ -97,6 +102,8 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     .overrideProvider(SANDBOXES).useValue(sandboxes)
     .overrideProvider(AGENT_RUNNER).useValue(opts.runner ?? (async () => ({ commits: [], completed: true, output: "" })))
     .overrideProvider(SANDBOX_JANITOR).useValue(opts.janitor ?? (async () => 0))
+    .overrideProvider(DISPLAY).useValue(display)
+    .overrideProvider(RFB_CONNECTOR).useValue(opts.rfbConnector ?? (() => null))
     .compile();
 
   const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true })) as NestExpressApplication;
@@ -114,6 +121,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     config,
     hermes,
     sandboxes,
+    display,
     vendored,
     get: <T>(token: unknown) => moduleRef.get(token as never) as T,
     api: {
@@ -154,6 +162,22 @@ export interface SessionTurn {
  * A Hermes host gateway that only speaks the session API: bots answer every turn in their one thread.
  * `reply` may throw to simulate a gateway that can't be reached for that bot.
  */
+/** Hermes' screen per bot, in memory: started screens and who holds each one. */
+export function fakeDisplay() {
+  const running = new Set<string>();
+  const holders = new Map<string, LeaseHolder>();
+  const status = async (bot: string) => ({ running: running.has(bot), blocker: null, holder: holders.get(bot) ?? "agent", geometry: "1440x900" });
+  const display: Display & { running: Set<string>; holders: Map<string, LeaseHolder> } = {
+    running,
+    holders,
+    status,
+    start: async (bot) => (running.add(bot), status(bot)),
+    takeOver: async (bot) => (holders.set(bot, "human"), status(bot)),
+    handBack: async (bot) => (holders.set(bot, "agent"), status(bot)),
+  };
+  return display;
+}
+
 export function sessionHermes(reply: (turn: SessionTurn) => string, usage = { input_tokens: 100, output_tokens: 50 }) {
   const turns: SessionTurn[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

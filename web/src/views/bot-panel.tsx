@@ -1,6 +1,7 @@
 import { Box, Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, KeyRound, Laptop, Loader2, MoreHorizontal, Pause, Play, Plug, Plus, Search, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
+import { ScreenTab } from "@/components/bot-screen";
 import { LookPicker } from "@/components/look-picker";
 import { Markdown } from "@/components/markdown";
 import { StatusDot } from "@/components/status";
@@ -33,7 +34,7 @@ import type { BotProfile, CatalogEntry, Connection, Routine, Trigger, TriggerKin
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
-export type PanelTab = "perfil" | "rutinas" | "eventos" | "conexiones" | "evals";
+export type PanelTab = "perfil" | "pantalla" | "rutinas" | "eventos" | "conexiones" | "evals";
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -771,6 +772,7 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
       <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <TabsList>
           <TabsTrigger value="perfil">Perfil</TabsTrigger>
+          <TabsTrigger value="pantalla">Pantalla</TabsTrigger>
           <TabsTrigger value="rutinas">Rutinas</TabsTrigger>
           <TabsTrigger value="eventos">Eventos</TabsTrigger>
           <TabsTrigger value="conexiones">Conexiones</TabsTrigger>
@@ -783,6 +785,9 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <TabsContent value="perfil">
           {profile.data ? <ProfileTab key={`${name}-${profile.dataUpdatedAt}`} profile={profile.data} /> : <Skeleton className="h-64" />}
+        </TabsContent>
+        <TabsContent value="pantalla">
+          {profile.data ? <ScreenTab key={name} bot={name} sandboxed={profile.data.computer === "sandbox"} /> : <Skeleton className="h-64" />}
         </TabsContent>
         <TabsContent value="rutinas">
           <RoutinesTab bot={name} />
