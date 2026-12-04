@@ -149,7 +149,7 @@ function Rail({ route, onNavigate }: { route: Route; onNavigate: (r: Route) => v
     up.get(b.name) === false
       ? "Estacionado"
       : b.lastMessage
-        ? `${{ user: "Tú: ", assistant: "", routine: "Rutina: " }[b.lastMessage.role]}${previewText(b.lastMessage.content)}`
+        ? `${{ user: "Tú: ", assistant: "", routine: "Rutina: ", activity: "" }[b.lastMessage.role]}${previewText(b.lastMessage.content)}`
         : b.description;
   const groupPreview = (g: Group) =>
     g.lastMessage ? `${g.lastMessage.author === "user" ? "Tú" : g.lastMessage.author}: ${previewText(g.lastMessage.content)}` : g.members.map((m) => `@${m}`).join(" ");

@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DsaService } from "../dsa/dsa.service.js";
 import type { Usage } from "../ledger/ledger.schemas.js";
-import { LedgerService } from "../ledger/ledger.service.js";
+import { ThreadsService } from "../threads/threads.service.js";
+import type { Origin } from "../threads/turn-text.js";
 import { FETCH, type Fetch } from "./fetch.js";
 import type { DispatchRequest } from "./matrix.schemas.js";
 import { route, type RouteDecision } from "./route.js";
@@ -14,49 +15,49 @@ export interface DispatchResult {
 }
 
 const OUT_OF_DOMAIN = "FUERA_DE_DOMINIO";
-const DISPATCH_TIMEOUT_MS = 15 * 60_000;
 
-/** Matrix: routes tasks to DSAs through the Hermes host gateway (/p/<profile>/v1), enforcing budgets. */
+function matrixTurn(req: DispatchRequest): string {
+  return [
+    "Mack te pasa esta tarea; tu respuesta regresa a Mack, que se la resume a Iván.",
+    req.context && `Contexto de Mack:\n${req.context}`,
+    `Tarea:\n${req.task}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Matrix: routes tasks to DSAs and runs them in each DSA's own thread, enforcing budgets. */
 @Injectable()
 export class MatrixService {
   constructor(
     private readonly dsas: DsaService,
-    private readonly ledger: LedgerService,
     @Inject(FETCH) private readonly fetch: Fetch,
+    private readonly threads: ThreadsService,
   ) {}
 
   async route(task: string): Promise<RouteDecision> {
     return route(task, await this.dsas.list());
   }
 
-  async dispatch(req: DispatchRequest, source = "matrix"): Promise<DispatchResult> {
+  /** Runs the task in the DSA's own thread, so it remembers past tasks from Mack alongside its chat with Iván. */
+  async dispatch(
+    req: DispatchRequest,
+    source = "matrix",
+    origin: Origin = { kind: "matrix", label: "Tarea de Mack" },
+  ): Promise<DispatchResult> {
     const name = req.agent ?? (await this.route(req.task)).agent;
     if (!name) return { agent: "", status: "out_of_domain", content: "Ningún DSA cubre esta tarea." };
     const agent = await this.dsas.get(name);
     if (!agent) return { agent: name, status: "error", content: `DSA "${name}" no existe.` };
 
-    await this.ledger.assertWithinBudget(agent.name);
-
-    const messages = [
-      ...(req.context ? [{ role: "system", content: req.context }] : []),
-      { role: "user", content: req.task },
-    ];
-    const res = await this.fetch(`${this.dsas.baseUrl(agent.name)}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${this.dsas.apiKey(agent.name)}` },
-      body: JSON.stringify({ model: agent.name, messages, stream: false }),
-      signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return { agent: agent.name, status: "error", content: `HTTP ${res.status}: ${await res.text()}` };
-
-    const body = (await res.json()) as { choices: { message: { content: string } }[]; usage?: Usage };
-    if (body.usage) await this.ledger.record(agent.name, agent.model, body.usage, source);
-    const content = body.choices[0]?.message.content ?? "";
+    const body = origin.kind === "matrix" ? matrixTurn(req) : [req.context, req.task].filter(Boolean).join("\n\n");
+    const turn = await this.threads.background(agent.name, origin, body, source);
+    if (turn.status === "error") return { agent: agent.name, status: "error", content: turn.content };
     return {
       agent: agent.name,
-      status: content.trimStart().startsWith(OUT_OF_DOMAIN) ? "out_of_domain" : "ok",
-      content,
-      usage: body.usage,
+      status: turn.content.trimStart().startsWith(OUT_OF_DOMAIN) ? "out_of_domain" : "ok",
+      content: turn.content,
+      usage: turn.usage,
     };
   }
 

@@ -4,13 +4,11 @@ import type { Response } from "express";
 import { DsaService } from "../dsa/dsa.service.js";
 import type { Group, GroupMessage } from "../generated/prisma/client.js";
 import { BudgetExceededError } from "../ledger/budget-exceeded.error.js";
-import type { Usage } from "../ledger/ledger.schemas.js";
-import { LedgerService } from "../ledger/ledger.service.js";
 import { route } from "../matrix/route.js";
 import { MACK_CONFIG, type MackConfig } from "../config/config.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { GroupInput } from "./bots.schemas.js";
-import { HermesApi } from "./hermes-api.js";
+import { ThreadsService } from "../threads/threads.service.js";
 import { openSse } from "./sse.js";
 
 export type GroupRecord = Omit<Group, "members"> & { members: string[] };
@@ -34,8 +32,7 @@ export class GroupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dsas: DsaService,
-    private readonly ledger: LedgerService,
-    private readonly hermes: HermesApi,
+    private readonly threads: ThreadsService,
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
   ) {}
 
@@ -112,42 +109,45 @@ export class GroupsService {
     return [group.members.includes(orchestrator) ? orchestrator : group.members[0]];
   }
 
+  /** The bot answers in its own thread, so it remembers the group the next time Iván talks to it directly. */
   private async ask(group: GroupRecord, name: string): Promise<GroupMessage> {
     const agent = await this.dsas.get(name);
     if (!agent) return this.save(group.id, name, `@${name} ya no existe. Quítalo del grupo.`, true);
+
+    const others = group.members.filter((m) => m !== name).map((m) => `@${m}`);
+    const body = [
+      `Estás en el grupo "${group.name}" con Iván${others.length ? ` y ${others.join(", ")}` : ""}. Lo que escribas se publica en el grupo.`,
+      "Contesta solo tu parte, breve y directa. Si otro bot debe seguir, menciónalo con @nombre y dile qué entrega; si no, no menciones a nadie.",
+      `Mensajes nuevos desde tu última intervención:\n\n${await this.unseenBy(group.id, name)}`,
+      `Te toca a ti, @${name}.`,
+    ].join("\n\n");
+
     try {
-      await this.ledger.assertWithinBudget(name);
+      const turn = await this.threads.background(name, { kind: "group", id: group.id, label: `Grupo «${group.name}»` }, body, "group");
+      if (turn.status === "error") return this.save(group.id, name, `No pude responder: ${turn.content}`, true);
+      return this.save(group.id, name, turn.content.trim() || "(sin respuesta)");
     } catch (err) {
       if (err instanceof BudgetExceededError) return this.save(group.id, name, `Llegué a mi presupuesto del mes (${err.message}).`, true);
-      throw err;
-    }
-
-    const history = await this.messages(group.id, TRANSCRIPT_WINDOW);
-    const others = group.members.filter((m) => m !== name).map((m) => `@${m}`);
-    const system = [
-      `Estás en el grupo "${group.name}" de Mack con Iván${others.length ? ` y ${others.join(", ")}` : ""}.`,
-      "Contesta solo tu parte, breve y directa. Si otro bot debe seguir, menciónalo con @nombre; si no, no menciones a nadie.",
-    ].join(" ");
-    const transcript = history.map((m) => `[${m.author === USER ? "Iván" : `@${m.author}`}]: ${m.content}`).join("\n\n");
-
-    try {
-      const body = await this.hermes.json<{ choices: { message: { content: string } }[]; usage?: Usage }>(name, "/v1/chat/completions", {
-        method: "POST",
-        json: {
-          model: name,
-          stream: false,
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: `${transcript}\n\nTe toca a ti, @${name}.` },
-          ],
-        },
-        signal: AbortSignal.timeout(15 * 60_000),
-      });
-      if (body.usage) await this.ledger.record(name, agent.model, body.usage, "group");
-      return this.save(group.id, name, body.choices[0]?.message.content?.trim() || "(sin respuesta)");
-    } catch (err) {
       return this.save(group.id, name, `No pude responder: ${(err as Error).message}`, true);
     }
+  }
+
+  /** Everything since the bot last spoke here; it already holds the earlier part of the group in its thread. */
+  private async unseenBy(groupId: string, name: string): Promise<string> {
+    const lastOwn = await this.prisma.groupMessage.findFirst({
+      where: { groupId, author: name, error: false },
+      orderBy: { id: "desc" },
+      select: { id: true },
+    });
+    const recent = await this.prisma.groupMessage.findMany({
+      where: { groupId, ...(lastOwn && { id: { gt: lastOwn.id } }) },
+      orderBy: { id: "desc" },
+      take: TRANSCRIPT_WINDOW,
+    });
+    return recent
+      .reverse()
+      .map((m) => `[${m.author === USER ? "Iván" : `@${m.author}`}]: ${m.content}`)
+      .join("\n\n");
   }
 
   private save(groupId: string, author: string, content: string, error = false): Promise<GroupMessage> {

@@ -130,3 +130,36 @@ export const chatReply = (content: string, usage = { prompt_tokens: 100, complet
   new Response(JSON.stringify({ choices: [{ message: { content } }], usage }), {
     headers: { "content-type": "application/json" },
   });
+
+export interface SessionTurn {
+  agent: string;
+  session: string;
+  message: string;
+  author: string;
+}
+
+/**
+ * A Hermes host gateway that only speaks the session API: bots answer every turn in their one thread.
+ * `reply` may throw to simulate a gateway that can't be reached for that bot.
+ */
+export function sessionHermes(reply: (turn: SessionTurn) => string, usage = { input_tokens: 100, output_tokens: 50 }) {
+  const turns: SessionTurn[] = [];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const path = String(url).split("?")[0];
+    const [, agent, rest] = path.match(/\/p\/([^/]+)(\/.*)$/) ?? [];
+    const method = init?.method ?? "GET";
+    if (method === "POST" && rest === "/api/sessions") return json({ id: JSON.parse(String(init!.body)).id }, 201);
+    if (method === "GET" && /^\/api\/sessions\/[^/]+\/messages$/.test(rest ?? "")) return json({ data: [] });
+    const chat = rest?.match(/^\/api\/sessions\/([^/]+)\/chat$/);
+    if (method === "POST" && chat) {
+      const body = JSON.parse(String(init!.body));
+      const turn = { agent, session: chat[1], message: body.message, author: body.author?.name };
+      turns.push(turn);
+      return json({ status: "completed", message: { role: "assistant", content: reply(turn) }, usage });
+    }
+    if (rest === "/models") return json({ data: [] });
+    throw new Error(`unexpected ${method} ${path}`);
+  };
+  return { turns, fetch };
+}

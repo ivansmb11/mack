@@ -4,25 +4,23 @@ import { LedgerService } from "../src/ledger/ledger.service.js";
 import { compactPayload } from "../src/triggers/payload.js";
 import { TriggersService } from "../src/triggers/triggers.service.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
-import { chatReply, createTestApp, dsaSpec } from "./helpers.js";
+import { createTestApp, dsaSpec, sessionHermes } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 afterEach(() => t?.app.close());
 
 async function setup(reply: (prompt: { system: string; task: string }) => string = () => "[SILENT]") {
   const turns: { system: string; task: string }[] = [];
-  t = await createTestApp({
-    fetch: async (_url, init) => {
-      const { messages } = JSON.parse(String(init!.body));
-      const turn = { system: messages[0].content, task: messages.at(-1).content };
-      turns.push(turn);
-      return chatReply(reply(turn));
-    },
+  const hermes = sessionHermes(({ message }) => {
+    const turn = { system: message, task: message };
+    turns.push(turn);
+    return reply(turn);
   });
+  t = await createTestApp({ fetch: hermes.fetch });
   await t.api.post("/api/agents", dsaSpec({ name: "dev", domains: ["bug"] }));
   const triggers = t.get<TriggersService>(TriggersService);
   triggers.batchWindowMs = 60_000;
-  return { turns, triggers };
+  return { turns, triggers, hermes };
 }
 
 const hook = (id: string) => t.http.post(`/hooks/${id}`).set("content-type", "application/json");
@@ -75,6 +73,7 @@ describe("Triggers", () => {
     expect(turns[0].system).toContain("Avísame solo de errores en producción");
     expect(turns[0].system).toContain("DATOS de terceros");
     expect(turns[0].task).toContain("Evento 2");
+    expect(turns[0].task).toMatch(/^<<origen \{"kind":"trigger","id":"[^"]+","label":"⚡ Errores"\}>>/);
     expect(await triggers.posts("dev")).toEqual([]);
 
     answer = "Se cayó el checkout en producción.";

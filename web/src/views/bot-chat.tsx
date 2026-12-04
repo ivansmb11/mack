@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CalendarClock, Loader2, PanelRight, Paperclip, ShieldAlert, Square, Wrench } from "lucide-react";
+import { ArrowUp, CalendarClock, Loader2, PanelRight, Paperclip, ShieldAlert, Square, Users, Workflow, Wrench, Zap } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AvatarState } from "open-bot-avatar";
@@ -16,10 +16,11 @@ import { post } from "@/lib/api";
 import { MAX_ATTACHMENTS, type PendingAttachment, prepareAttachment } from "@/lib/attachments";
 import { formatClock } from "@/lib/format";
 import { postSse } from "@/lib/sse";
-import type { ApprovalChoice, ApprovalRequest, ChatMessage } from "@/lib/types";
+import type { ActivityOrigin, ApprovalChoice, ApprovalRequest, ChatMessage } from "@/lib/types";
 import { enterAnimation, messageGap } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 import { BotPanel, type PanelTab } from "@/views/bot-panel";
+import { toHash } from "@/hooks/use-hash-route";
 
 interface ToolRun {
   name: string;
@@ -37,6 +38,8 @@ interface LiveTurn {
   error?: string;
   /** History length when the turn started; later rows are this turn, already shown live. */
   historyCount: number;
+  /** What the bot was finishing elsewhere when Iván wrote; his message runs right after. */
+  waitingFor?: string;
 }
 
 /** What the bot's face shows while a turn is in flight. */
@@ -94,6 +97,28 @@ function RoutinePost({ message, onOpenRoutines }: { message: Extract<ChatMessage
         Rutina “{message.routine.name}”{message.failed && " falló"}
       </button>
       <Bubble role="assistant" error={message.failed}>
+        <Markdown>{message.content}</Markdown>
+      </Bubble>
+    </div>
+  );
+}
+
+const ORIGIN_ICON = { group: Users, matrix: Workflow, trigger: Zap } as const;
+
+function ActivityPost({ message, onOpen }: { message: Extract<ChatMessage, { role: "activity" }>; onOpen: (origin: ActivityOrigin) => void }) {
+  const Icon = ORIGIN_ICON[message.origin.kind];
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => onOpen(message.origin)}
+        className="text-muted-foreground hover:text-foreground mb-1.5 flex w-fit items-center gap-1.5 text-xs transition-colors"
+      >
+        <Icon className="size-3" />
+        {message.origin.kind === "group" ? `En el ${message.origin.label.replace(/^Grupo/, "grupo")}` : message.origin.label}
+      </button>
+      <ToolsUsed tools={message.toolsUsed} />
+      <Bubble role="assistant">
         <Markdown>{message.content}</Markdown>
       </Bubble>
     </div>
@@ -171,8 +196,6 @@ function LiveTools({ tools }: { tools: ToolRun[] }) {
 
 function applyEvent(turn: LiveTurn, event: string, data: Record<string, unknown>): LiveTurn {
   switch (event) {
-    case "run.started":
-      return { ...turn, runId: String(data.run_id) };
     case "assistant.delta":
       return { ...turn, reply: turn.reply + String(data.delta ?? "") };
     case "assistant.completed":
@@ -197,6 +220,10 @@ function applyEvent(turn: LiveTurn, event: string, data: Record<string, unknown>
           choices: (data.choices as ApprovalChoice[] | undefined) ?? ["once", "deny"],
         },
       };
+    case "mack.waiting":
+      return { ...turn, waitingFor: String(data.label ?? "otra tarea") };
+    case "run.started":
+      return { ...turn, runId: String(data.run_id), waitingFor: undefined };
     case "error":
       return { ...turn, error: String(data.message ?? "Algo falló") };
     default:
@@ -304,6 +331,12 @@ export function BotChatView({ name }: { name: string }) {
     }
   }
 
+  function openOrigin(origin: ActivityOrigin) {
+    if (origin.kind === "group" && origin.id) window.location.hash = toHash({ view: "group", id: origin.id });
+    else if (origin.kind === "trigger") setPanel("eventos");
+    else window.location.hash = toHash({ view: "bot", name: "mack" });
+  }
+
   async function stop() {
     const runId = liveRunId.current;
     if (!runId) return;
@@ -394,13 +427,15 @@ export function BotChatView({ name }: { name: string }) {
               {history.map((m, i) => {
                 const prev = history[i - 1];
                 const newDay = !prev || dayKey(prev.at) !== dayKey(m.at);
-                const sameAuthor = !newDay && prev.role === m.role && m.role !== "routine";
+                const sameAuthor = !newDay && prev.role === m.role && m.role !== "routine" && m.role !== "activity";
                 return (
                   <Fragment key={m.id}>
                     {newDay && <DaySeparator iso={m.at} />}
                     <li className={cn("flex flex-col gap-1.5", messageGap(newDay, sameAuthor))}>
                       {m.role === "routine" ? (
-                        <RoutinePost message={m} onOpenRoutines={() => setPanel(m.routine?.id.startsWith("trigger:") ? "eventos" : "rutinas")} />
+                        <RoutinePost message={m} onOpenRoutines={() => setPanel("rutinas")} />
+                      ) : m.role === "activity" ? (
+                        <ActivityPost message={m} onOpen={openOrigin} />
                       ) : (
                         <>
                           {m.role === "assistant" && <ToolsUsed tools={m.toolsUsed} />}
@@ -436,7 +471,9 @@ export function BotChatView({ name }: { name: string }) {
                       <div role="status" className="flex items-end gap-2">
                         <TypingBubble />
                         <span className="text-muted-foreground text-label-12 pb-1">
-                          {name} está {live.tools.some((t) => t.state === "running") ? "trabajando" : "pensando"}
+                          {live.waitingFor
+                            ? `${name} termina "${live.waitingFor}" y sigue contigo`
+                            : `${name} está ${live.tools.some((t) => t.state === "running") ? "trabajando" : "pensando"}`}
                         </span>
                       </div>
                     )}

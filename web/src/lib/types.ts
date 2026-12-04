@@ -132,7 +132,15 @@ export interface ChatAttachment {
 /** A routine's result appears in the bot's chat as if the bot posted it. */
 export type ChatMessage =
   | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; attachments: ChatAttachment[]; at: string }
-  | { id: string; role: "routine"; content: string; routine: { id: string; name: string }; failed: boolean; at: string };
+  | { id: string; role: "routine"; content: string; routine: { id: string; name: string }; failed: boolean; at: string }
+  | { id: string; role: "activity"; content: string; origin: ActivityOrigin; toolsUsed: string[]; at: string };
+
+/** Where a turn Iván didn't type came from: the bot did it in a group, for Mack, or woken by a trigger. */
+export interface ActivityOrigin {
+  kind: "group" | "matrix" | "trigger";
+  id?: string;
+  label: string;
+}
 
 export interface Bot extends Agent {
   threadId: string | null;

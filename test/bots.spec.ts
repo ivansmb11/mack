@@ -5,7 +5,7 @@ import { toChat } from "../src/bots/bots.service.js";
 import { mentions } from "../src/bots/groups.service.js";
 import { DSA_CONTRACT } from "../src/dsa/dsa.service.js";
 import { LedgerService } from "../src/ledger/ledger.service.js";
-import { chatReply, createTestApp, dsaSpec } from "./helpers.js";
+import { chatReply, createTestApp, dsaSpec, sessionHermes } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 afterEach(() => t?.app.close());
@@ -47,6 +47,27 @@ describe("toChat", () => {
       { id: "1", role: "user", content: "¿gastos?", toolsUsed: [], attachments: [], at: new Date(1000).toISOString() },
       { id: "4", role: "assistant", content: "Llevas $12", toolsUsed: ["ledger_summary"], attachments: [], at: new Date(4000).toISOString() },
     ]);
+  });
+});
+
+describe("toChat with turns from elsewhere", () => {
+  const row = (id: number, role: string, content: string) => ({ id, role, content, tool_calls: null, tool_name: null, timestamp: id });
+
+  it("shows group, Mack and trigger turns as the bot's activity, and hides the silent ones", () => {
+    const chat = toChat([
+      row(1, "user", '<<origen {"kind":"group","id":"g-1","label":"Grupo «Lanzamiento»"}>>\n[Iván]: ¿cuánto?'),
+      row(2, "assistant", "Cuesta $40."),
+      row(3, "user", '<<origen {"kind":"trigger","id":"t1","label":"⚡ PRs"}>>\neventos'),
+      row(4, "assistant", "[SILENT]"),
+      row(5, "user", "¿y lo del grupo?"),
+      row(6, "assistant", "Dije $40."),
+    ]);
+    expect(chat.map((m) => [m.role, m.content])).toEqual([
+      ["activity", "Cuesta $40."],
+      ["user", "¿y lo del grupo?"],
+      ["assistant", "Dije $40."],
+    ]);
+    expect(chat[0]).toMatchObject({ origin: { kind: "group", id: "g-1", label: "Grupo «Lanzamiento»" } });
   });
 });
 
@@ -137,18 +158,12 @@ describe("Bots", () => {
 describe("Groups", () => {
   async function setup(reply: (agent: string, prompt: string) => string) {
     const asked: string[] = [];
-    t = await createTestApp({
-      fetch: async (url, init) => {
-        const agent = String(url).match(/\/p\/([^/]+)\//)![1];
-        asked.push(agent);
-        const { messages } = JSON.parse(String(init!.body));
-        return chatReply(reply(agent, messages.at(-1).content));
-      },
-    });
+    const hermes = sessionHermes(({ agent, message }) => (asked.push(agent), reply(agent, message)));
+    t = await createTestApp({ fetch: hermes.fetch });
     await t.api.post("/api/agents", dsaSpec());
     await t.api.post("/api/agents", dsaSpec({ name: "dev", domains: ["bug", "typescript"] }));
     const group = (await t.api.post("/api/groups", { name: "Lanzamiento", members: ["finanzas", "dev"] })).body;
-    return { asked, group };
+    return { asked, group, hermes };
   }
 
   it("lets the mentioned bot answer and hands off when it mentions another member", async () => {
@@ -162,15 +177,28 @@ describe("Groups", () => {
     expect(history.map((m: { author: string }) => m.author)).toEqual(["user", "finanzas", "dev"]);
   });
 
-  it("gives the dev bot the whole transcript and routes unmentioned messages through Matrix", async () => {
+  it("routes unmentioned messages through Matrix and runs the turn in the bot's own thread", async () => {
     const prompts: string[] = [];
-    const { asked, group } = await setup((_, prompt) => (prompts.push(prompt), "listo"));
+    const { asked, group, hermes } = await setup((_, prompt) => (prompts.push(prompt), "listo"));
 
     await t.api.post(`/api/groups/${group.id}/messages`, { content: "hay un bug en typescript" });
 
     expect(asked).toEqual(["dev"]);
+    expect(hermes.turns[0].session).toBe("mack-dev");
+    expect(prompts[0]).toMatch(/^<<origen \{"kind":"group","id":"g-[0-9a-f]+","label":"Grupo «Lanzamiento»"\}>>/);
     expect(prompts[0]).toContain("[Iván]: hay un bug en typescript");
     expect(prompts[0]).toContain("Te toca a ti, @dev.");
+  });
+
+  it("only sends a bot what happened in the group since it last spoke", async () => {
+    const prompts: string[] = [];
+    const { group } = await setup((agent, prompt) => (agent === "finanzas" && prompts.push(prompt), "anotado"));
+
+    await t.api.post(`/api/groups/${group.id}/messages`, { content: "@finanzas primero esto" });
+    await t.api.post(`/api/groups/${group.id}/messages`, { content: "@finanzas ahora esto otro" });
+
+    expect(prompts[1]).toContain("ahora esto otro");
+    expect(prompts[1]).not.toContain("primero esto");
   });
 
   it("stops bots that keep pinging each other", async () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DsaService } from "../src/dsa/dsa.service.js";
 import { LedgerService } from "../src/ledger/ledger.service.js";
 import { route } from "../src/matrix/route.js";
-import { chatReply, createTestApp, dsaSpec } from "./helpers.js";
+import { createTestApp, dsaSpec, sessionHermes } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 afterEach(() => t?.app.close());
@@ -27,11 +27,12 @@ describe("route", () => {
 });
 
 describe("Matrix", () => {
-  it("dispatches with the DSA's own key, auto-routes, and meters usage", async () => {
-    const calls: { url: string; init: RequestInit }[] = [];
+  it("runs the task in the DSA's own thread with its own key, auto-routes, and meters usage", async () => {
+    const hermes = sessionHermes(() => "listo");
+    const calls: { url: string; init?: RequestInit }[] = [];
     t = await createTestApp({
       pricing: { "claude-sonnet-5-5": { inputPerMTok: 1, outputPerMTok: 2 } },
-      fetch: async (url, init) => (calls.push({ url: String(url), init: init! }), chatReply("listo")),
+      fetch: async (url, init) => (calls.push({ url: String(url), init }), hermes.fetch(url, init)),
     });
     await t.api.post("/api/agents", dsaSpec());
 
@@ -39,10 +40,14 @@ describe("Matrix", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ agent: "finanzas", status: "ok", content: "listo" });
-    expect(calls[0].url).toBe("http://127.0.0.1:8642/p/finanzas/v1/chat/completions");
+    const chat = calls.find((c) => c.url.endsWith("/chat"))!;
+    expect(chat.url).toBe("http://127.0.0.1:8642/p/finanzas/api/sessions/mack-finanzas/chat");
     const key = t.get<DsaService>(DsaService).apiKey("finanzas");
-    expect((calls[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${key}`);
-    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({ model: "finanzas", messages: [{ role: "system", content: "MXN" }, { role: "user" }] });
+    expect((chat.init!.headers as Record<string, string>).authorization).toBe(`Bearer ${key}`);
+    expect(hermes.turns[0]).toMatchObject({ session: "mack-finanzas", author: "Mack" });
+    expect(hermes.turns[0].message).toMatch(/^<<origen \{"kind":"matrix","label":"Tarea de Mack"\}>>/);
+    expect(hermes.turns[0].message).toContain("Contexto de Mack:\nMXN");
+    expect(hermes.turns[0].message).toContain("Tarea:\nResume mis gastos");
 
     const spend = await t.get<LedgerService>(LedgerService).monthSpend("finanzas");
     expect(spend.tokens).toBe(150);
@@ -60,17 +65,37 @@ describe("Matrix", () => {
   });
 
   it("flags out-of-domain answers and isolates failures in fanout", async () => {
-    t = await createTestApp({
-      fetch: async (url) => {
-        if (String(url).includes("/p/dev/")) throw new Error("connection refused");
-        return chatReply("FUERA_DE_DOMINIO: no es finanzas");
-      },
+    const hermes = sessionHermes(({ agent }) => {
+      if (agent === "dev") throw new Error("connection refused");
+      return "FUERA_DE_DOMINIO: no es finanzas";
     });
+    t = await createTestApp({ fetch: hermes.fetch });
     await t.api.post("/api/agents", dsaSpec());
     await t.api.post("/api/agents", dsaSpec({ name: "dev", domains: ["bug"] }));
 
     const res = await t.api.post("/api/matrix/fanout", [{ task: "a", agent: "finanzas" }, { task: "b", agent: "dev" }]);
     expect(res.body.map((r: { status: string }) => r.status)).toEqual(["out_of_domain", "error"]);
     expect(res.body[1].content).toMatch(/connection refused/);
+  });
+
+  it("runs one turn at a time per bot, so parallel tasks to the same DSA queue up", async () => {
+    let active = 0;
+    let peak = 0;
+    const slow = sessionHermes(() => "ok");
+    t = await createTestApp({
+      fetch: async (url, init) => {
+        if (!String(url).endsWith("/chat")) return slow.fetch(url, init);
+        peak = Math.max(peak, ++active);
+        await new Promise((r) => setTimeout(r, 20));
+        active--;
+        return slow.fetch(url, init);
+      },
+    });
+    await t.api.post("/api/agents", dsaSpec());
+
+    const res = await t.api.post("/api/matrix/fanout", [{ task: "a", agent: "finanzas" }, { task: "b", agent: "finanzas" }, { task: "c", agent: "finanzas" }]);
+
+    expect(res.body.map((r: { status: string }) => r.status)).toEqual(["ok", "ok", "ok"]);
+    expect(peak).toBe(1);
   });
 });
