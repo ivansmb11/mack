@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { DsaService } from "../src/dsa/dsa.service.js";
-import { DENIED_COMMANDS, REVIEW_POLICY } from "../src/dsa/guardrails.js";
+import { DENIED_COMMANDS, REVIEW_POLICY, SANDBOX_POLICY } from "../src/dsa/guardrails.js";
 import { GatewayReloader } from "../src/hermes/gateway-reloader.js";
 import { createTestApp, dsaSpec } from "./helpers.js";
 
@@ -20,7 +20,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     expect((await t.api.post("/api/agents", dsaSpec({ name: "dev" }))).status).toBe(201);
 
     const config = profileConfig("dev");
-    expect(config.approvals).toEqual({ mode: "smart", smart_policy: REVIEW_POLICY, deny: DENIED_COMMANDS });
+    expect(config.approvals).toEqual({ mode: "smart", smart_policy: REVIEW_POLICY + SANDBOX_POLICY, deny: DENIED_COMMANDS });
     expect(config.auxiliary.approval.model).toBe("cheap-model");
     expect(config.terminal).toMatchObject({
       backend: "docker",
@@ -45,6 +45,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     const config = profileConfig("dev");
     expect(config.terminal.backend).toBe("local");
     expect(config.browser.headed).toBe(false);
+    expect(config.approvals.smart_policy).toBe(REVIEW_POLICY);
     expect(config.platform_toolsets?.api_server ?? []).not.toContain("computer_use");
     expect(config.tools.tool_search.defer).toContain("computer_use");
     expect(config.approvals.mode).toBe("smart");

@@ -47,9 +47,19 @@ export const DENIED_COMMANDS = [
   "*/.ssh/id_*",
 ];
 
-export function reviewConfig(settings: GuardrailSettings) {
+/**
+ * Hermes keeps reviewing a sandboxed bot's commands because its workspace is mounted from the Mac, and the base policy
+ * escalated routine work on the bot's own Linux box (killing its own Chromium, installing packages), so Iván kept
+ * getting asked about things that never touch his Mac.
+ */
+export const SANDBOX_POLICY = `
+This agent runs in its own Linux container (its terminal starts in /workspace). Everything inside that container belongs to the agent:
+- APPROVE managing processes there (pkill, kill, restarting its browser or desktop apps), installing packages (apt, pip, npm), running scripts and editing files in the container, /workspace included.
+- ESCALATE only deleting /workspace as a whole or most of it; every rule above about credentials, exfiltration, money and messages to other people still applies.`;
+
+export function reviewConfig(settings: GuardrailSettings, computer: Computer) {
   return {
-    approvals: { mode: "smart", smart_policy: REVIEW_POLICY, deny: DENIED_COMMANDS },
+    approvals: { mode: "smart", smart_policy: computer === "sandbox" ? REVIEW_POLICY + SANDBOX_POLICY : REVIEW_POLICY, deny: DENIED_COMMANDS },
     auxiliary: { approval: { model: settings.reviewModel } },
   };
 }

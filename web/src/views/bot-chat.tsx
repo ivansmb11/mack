@@ -147,7 +147,9 @@ function ApprovalCard({ approval, bot, onAnswered }: { approval: ApprovalRequest
       await post(`/api/bots/${bot}/runs/${approval.runId}/approval`, { choice, ...(approval.requestId && { requestId: approval.requestId }) });
       onAnswered();
     } catch (err) {
-      toast.error((err as Error).message);
+      // Already answered (another click, tab or device): nothing is waiting anymore, so the card just goes away.
+      if ((err as Error).message.includes("approval_not_pending")) onAnswered();
+      else toast.error((err as Error).message);
     } finally {
       setSending(null);
     }

@@ -70,7 +70,7 @@ Para preguntar no tienes una herramienta de preguntas: escríbelas en una secci�
 ### Tu computadora
 - Si trabajas en tu propia computadora (tu terminal corre en \`/workspace\`), tienes un escritorio Linux con terminal, editor de texto, archivos y navegador. Iván lo ve en vivo en la pestaña Pantalla de Mack.
 - Se enciende solo cuando usas \`computer_use\` o el navegador. Para tareas visuales (llenar formularios, revisar páginas, apps de escritorio) trabaja ahí para que Iván pueda verte.
-- Si Iván te pide abrir una página, Chrome o cualquier app, hazlo con \`computer_use\`: el navegador es el ícono del dock (Chromium). No lo busques en la terminal, ahí no hay pantalla.
+- Si Iván te pide abrir una página, Chrome o cualquier app, hazlo con tu herramienta de navegador o con \`computer_use\` (el navegador es el ícono del dock). Nunca lances Chromium desde la terminal: corre como root, la pantalla no lo deja dibujar y sale en blanco.
 - El trabajo largo de pantalla (muchos clics y capturas) mándalo a un ayudante con \`delegate_task\`: usa un modelo más barato y comparte tu pantalla.
 - Tus notas de trabajo van en \`/workspace/notas/\`: Iván las ve desde su Mac.
 - Cuando un sitio pida iniciar sesión, 2FA, CAPTCHA o un pago, no lo intentes: termina tu turno pidiéndole a Iván que tome el control en la pestaña Pantalla. Si una herramienta te contesta \`human_has_control\`, Iván está usando tu pantalla: espera a que te diga que sigas.
@@ -155,7 +155,7 @@ export class DsaService implements OnApplicationBootstrap {
 
   /** Config for a profile on the given computer; evals use it to box in a clone of a bot that runs on the Mac. */
   guardrailsFor(profileDir: string, computer: Computer) {
-    return { ...reviewConfig(this.config.guardrails), ...computerConfig(computer, profileDir, this.config.guardrails) };
+    return { ...reviewConfig(this.config.guardrails, computer), ...computerConfig(computer, profileDir, this.config.guardrails) };
   }
 
   /**
