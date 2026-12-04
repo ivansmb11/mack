@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestApp, dsaSpec } from "./helpers.js";
@@ -70,6 +70,19 @@ describe("Chat attachments", () => {
     expect(filePath.endsWith(file.path)).toBe(true);
     expect(download.text).toBe("hola");
     expect((await t.http.get("/api/bots/finanzas/attachments?path=../../.env").set(auth)).status).toBe(400);
+  });
+
+  it("won't serve a link the bot planted in its workspace that points outside it", async () => {
+    await setup();
+    const profile = t.hermes.profileDir("finanzas");
+    writeFileSync(join(profile, "secreto.txt"), "API_SERVER_KEY=no");
+    mkdirSync(join(profile, "workspace", "salida"), { recursive: true });
+    symlinkSync(join(profile, "secreto.txt"), join(profile, "workspace", "salida", "reporte.txt"));
+
+    const download = await t.http.get(`/api/bots/finanzas/attachments?path=${encodeURIComponent("workspace/salida/reporte.txt")}`).set(auth);
+
+    expect(download.status).toBe(400);
+    expect(download.text).not.toContain("API_SERVER_KEY");
   });
 
   it("needs a message or an attachment", async () => {

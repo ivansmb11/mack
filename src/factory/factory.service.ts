@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
 import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../config/config.js";
 import type { FactoryJob, FactoryStep, JobStatus } from "../generated/prisma/client.js";
 import { PacksService } from "../packs/packs.service.js";
@@ -40,11 +40,14 @@ function gitToplevel(path: string): string | null {
  * branch per job. Jobs never push and never move the repo's checked-out branch; merging is left to Iván.
  */
 @Injectable()
-export class FactoryService implements OnApplicationBootstrap {
+export class FactoryService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(FactoryService.name);
   private readonly inFlight = new Set<Promise<void>>();
   private active = 0;
   private pumping = false;
+  /** Set on shutdown so no new job is claimed while Prisma disconnects; claimed jobs are requeued on the next boot. */
+  private stopping = false;
+  private claiming: Promise<void> = Promise.resolve();
   private repump = false;
   private readonly factoryConfig: MackConfig["factory"];
   private readonly roots: string[];
@@ -118,6 +121,11 @@ export class FactoryService implements OnApplicationBootstrap {
     return (await this.prisma.factoryJob.findMany({ orderBy: { createdAt: "desc" }, take: limit })).map(toJob);
   }
 
+  async onModuleDestroy() {
+    this.stopping = true;
+    await this.claiming;
+  }
+
   /** Resolves once every queued and running job has finished. */
   async drain(): Promise<void> {
     while (this.inFlight.size) await Promise.all(this.inFlight);
@@ -129,13 +137,14 @@ export class FactoryService implements OnApplicationBootstrap {
       this.repump = true;
       return;
     }
+    if (this.stopping) return;
     this.pumping = true;
-    this.track(
+    this.claiming = this.trackClaim(
       (async () => {
         do {
           this.repump = false;
           const free = this.factoryConfig.maxConcurrent - this.active;
-          if (free <= 0) break;
+          if (free <= 0 || this.stopping) break;
           for (const job of await this.claimNext(free)) {
             this.active++;
             this.track(this.execute(job).finally(() => (this.active--, this.pump())));
@@ -147,8 +156,16 @@ export class FactoryService implements OnApplicationBootstrap {
     );
   }
 
+  private trackClaim(p: Promise<unknown>): Promise<void> {
+    this.track(p);
+    return p.then(() => undefined);
+  }
+
   private track(p: Promise<unknown>): void {
-    const tracked = p.then(() => undefined);
+    const tracked = p.then(
+      () => undefined,
+      (err: Error) => this.logger.error(`Factory job error: ${err.message}`),
+    );
     this.inFlight.add(tracked);
     void tracked.finally(() => this.inFlight.delete(tracked));
   }

@@ -32,7 +32,9 @@ export function stepFromStreamEvent(phase: string, event: AgentStreamEvent): Job
  * Secrets go in `sandboxEnv`, which Docker receives as `-e` flags. Sandcastle inlines an agent's own
  * env as `export K=V;` in the exec command, which would expose them in the container's `ps`.
  */
-const run = promisify(execFile);
+const exec = promisify(execFile);
+const DOCKER_TIMEOUT_MS = 60_000;
+const run = (bin: string, args: string[]) => exec(bin, args, { timeout: DOCKER_TIMEOUT_MS });
 
 export function sandcastleRunner(sandboxEnv: Record<string, string>): AgentRunner {
   return async (job) => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
@@ -83,11 +83,24 @@ function shareablePath(profileDir: string, absolute: string): string | null {
   return !rel.startsWith("..") && SHAREABLE_ROOTS.includes(root) && rel !== root ? rel : null;
 }
 
+/**
+ * Whether an existing file really lives in a shareable root. Bots write their own workspace, so a symlink there
+ * could point at the profile's .env or anywhere on the Mac: the check runs on the resolved target.
+ */
+function realShareable(profileDir: string, absolute: string): boolean {
+  try {
+    return shareablePath(realpathSync(profileDir), realpathSync(absolute)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Absolute path of an attachment, refusing anything outside the profile's shareable roots. */
 export function resolveAttachment(profileDir: string, path: string): string {
   const absolute = resolve(profileDir, path);
   if (!shareablePath(profileDir, absolute)) throw new BadRequestException("Adjunto inválido");
   if (!existsSync(absolute)) throw new NotFoundException("Ese adjunto ya no existe");
+  if (!realShareable(profileDir, absolute)) throw new BadRequestException("Adjunto inválido");
   return absolute;
 }
 
@@ -122,7 +135,7 @@ export function extractDeliverables(profileDir: string, home: string, content: s
       const kind = IMAGE_EXT.has(ext.toLowerCase()) ? "image" : FILE_EXT.has(ext.toLowerCase()) ? "file" : null;
       const host = toHost(path);
       const rel = kind && shareablePath(profileDir, host);
-      if (!kind || !rel || !existsSync(host)) return match;
+      if (!kind || !rel || !existsSync(host) || !realShareable(profileDir, host)) return match;
       if (!seen.has(rel)) attachments.push({ kind, name: basename(rel), path: rel });
       seen.add(rel);
       return "";

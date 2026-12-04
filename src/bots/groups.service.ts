@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { Response } from "express";
 import { DsaService } from "../dsa/dsa.service.js";
 import type { Group, GroupMessage, Turn } from "../generated/prisma/client.js";
@@ -9,7 +9,7 @@ import { MACK_CONFIG, type MackConfig } from "../config/config.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { GroupInput } from "./bots.schemas.js";
 import { type BackgroundTurn, ThreadsService } from "../threads/threads.service.js";
-import { openSse } from "./sse.js";
+import { streamSse } from "./sse.js";
 
 export type GroupRecord = Omit<Group, "members"> & { members: string[] };
 export type GroupSummary = GroupRecord & { lastMessage: GroupMessage | null };
@@ -29,6 +29,7 @@ export function mentions(text: string, members: string[]): string[] {
 
 @Injectable()
 export class GroupsService {
+  private readonly logger = new Logger(GroupsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly dsas: DsaService,
@@ -86,19 +87,18 @@ export class GroupsService {
    */
   async post(id: string, content: string, res: Response): Promise<void> {
     const group = await this.require(id);
-    const send = openSse(res);
-    send("message", await this.save(id, USER, content));
-
-    const queue = await this.firstResponders(group, content);
-    for (let turn = 0; turn < MAX_BOT_TURNS && queue.length; turn++) {
-      const agent = queue.shift()!;
-      send("typing", { agent });
-      const reply = await this.ask(group, agent, turn);
-      send("message", reply);
-      if (!reply.error) queue.push(...mentions(reply.content, group.members).filter((n) => n !== agent && !queue.includes(n)));
-    }
-    send("done", {});
-    res.end();
+    await streamSse(res, async (send) => {
+      send("message", await this.save(id, USER, content));
+      const queue = await this.firstResponders(group, content);
+      for (let turn = 0; turn < MAX_BOT_TURNS && queue.length; turn++) {
+        const agent = queue.shift()!;
+        send("typing", { agent });
+        const reply = await this.ask(group, agent, turn);
+        send("message", reply);
+        if (!reply.error) queue.push(...mentions(reply.content, group.members).filter((n) => n !== agent && !queue.includes(n)));
+      }
+      send("done", {});
+    });
   }
 
   private async firstResponders(group: GroupRecord, content: string): Promise<string[]> {
@@ -147,7 +147,8 @@ export class GroupsService {
       outcome.status === "error"
         ? await this.save(groupId, turn.agent, `No pude responder: ${outcome.content}`, true)
         : await this.save(groupId, turn.agent, outcome.content.trim() || "(sin respuesta)");
-    if (recovered && !message.error) void this.handOn(toRecord(group), message, depth + 1);
+    if (recovered && !message.error)
+      this.handOn(toRecord(group), message, depth + 1).catch((err: Error) => this.logger.error(`Grupo «${group.name}»: no pude seguir la conversación: ${err.message}`));
     return message;
   }
 

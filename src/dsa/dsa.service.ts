@@ -12,7 +12,7 @@ import { type Computer, computerConfig, reviewConfig } from "./guardrails.js";
 import { SANDBOXES, type Sandboxes } from "./sandboxes.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { PacksService } from "../packs/packs.service.js";
-import { PrismaService } from "../prisma/prisma.service.js";
+import { isUniqueViolation, PrismaService } from "../prisma/prisma.service.js";
 import { recommendLook } from "./avatars.js";
 import { type AgentPatch, type AgentSpec, AgentSpecSchema, loadTemplates } from "./dsa.schemas.js";
 
@@ -261,46 +261,53 @@ export class DsaService implements OnApplicationBootstrap {
     const computer = spec.computer ?? (kind === "dsa" ? "sandbox" : "mac");
     const packDirs = await Promise.all(this.packs.resolve(spec.packs).map((p) => this.packs.vendor(p)));
     await this.hermes.createProfile(spec.name);
-    const dir = this.hermes.profileDir(spec.name);
+    try {
+      const dir = this.hermes.profileDir(spec.name);
 
-    writeFileSync(join(dir, "SOUL.md"), soulFile(kind, spec.soul));
-    patchConfigYaml(join(dir, "config.yaml"), {
-      model: spec.model,
-      skills: { external_dirs: [...packDirs, ...spec.skillDirs] },
-      ...(spec.disabledToolsets.length ? { agent: { disabled_toolsets: spec.disabledToolsets } } : {}),
-      ...(Object.keys(spec.mcpServers).length ? { mcp_servers: spec.mcpServers } : {}),
-      ...this.guardrails(spec.name, computer),
-    });
-    await this.syncComputerUse(spec.name, computer);
+      writeFileSync(join(dir, "SOUL.md"), soulFile(kind, spec.soul));
+      patchConfigYaml(join(dir, "config.yaml"), {
+        model: spec.model,
+        skills: { external_dirs: [...packDirs, ...spec.skillDirs] },
+        ...(spec.disabledToolsets.length ? { agent: { disabled_toolsets: spec.disabledToolsets } } : {}),
+        ...(Object.keys(spec.mcpServers).length ? { mcp_servers: spec.mcpServers } : {}),
+        ...this.guardrails(spec.name, computer),
+      });
+      await this.syncComputerUse(spec.name, computer);
 
-    const envPath = join(dir, ".env");
-    writeEnvFile(
-      envPath,
-      {
-        ...(kind === "dsa" ? this.inheritedSecrets() : {}),
-        API_SERVER_KEY: readEnvFile(envPath).API_SERVER_KEY ?? randomBytes(32).toString("hex"),
-      },
-      { drop: LISTENER_ENV_KEYS },
-    );
+      const envPath = join(dir, ".env");
+      writeEnvFile(
+        envPath,
+        {
+          ...(kind === "dsa" ? this.inheritedSecrets() : {}),
+          API_SERVER_KEY: readEnvFile(envPath).API_SERVER_KEY ?? randomBytes(32).toString("hex"),
+        },
+        { drop: LISTENER_ENV_KEYS },
+      );
 
-    const look = recommendLook(spec, await this.looks());
-    await this.prisma.agent.create({
-      data: {
-        name: spec.name,
-        kind,
-        description: spec.description,
-        domains: spec.domains,
-        provider: spec.model.provider,
-        model: spec.model.default,
-        spec: storableSpec(spec),
-        computer,
-        color: spec.color ?? look.color,
-        avatar: spec.avatar ?? look.avatar,
-        ...(spec.budget && {
-          budget: { create: { monthlyTokens: spec.budget.monthlyTokens ?? null, monthlyUsd: spec.budget.monthlyUsd ?? null } },
-        }),
-      },
-    });
+      const look = recommendLook(spec, await this.looks());
+      await this.prisma.agent.create({
+        data: {
+          name: spec.name,
+          kind,
+          description: spec.description,
+          domains: spec.domains,
+          provider: spec.model.provider,
+          model: spec.model.default,
+          spec: storableSpec(spec),
+          computer,
+          color: spec.color ?? look.color,
+          avatar: spec.avatar ?? look.avatar,
+          ...(spec.budget && {
+            budget: { create: { monthlyTokens: spec.budget.monthlyTokens ?? null, monthlyUsd: spec.budget.monthlyUsd ?? null } },
+          }),
+        },
+      });
+    } catch (err) {
+      // Without this the half-made profile keeps the name taken and the next create fails on "profile exists".
+      await this.hermes.deleteProfile(spec.name).catch(() => undefined);
+      if (isUniqueViolation(err)) throw new ConflictException(`Agent "${spec.name}" already exists`);
+      throw err;
+    }
 
     if (!(opts.start ?? true)) await this.hermes.park(spec.name);
     return this.require(spec.name);

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -90,6 +90,19 @@ describe("DSA creation", () => {
     expect(readFileSync(join(t.hermes.profileDir("mack"), "SOUL.md"), "utf8")).not.toMatch(/Cómo trabajas en Mack/);
 
     expect((await t.api.delete("/api/agents/mack")).status).toBe(409);
+  });
+
+  it("cleans up a half-made profile so a failed create can be retried with the same name", async () => {
+    t = await createTestApp();
+    const enable = t.hermes.setApiToolset;
+    t.hermes.setApiToolset = async () => {
+      throw new Error("hermes tools se cayó");
+    };
+    expect((await t.api.post("/api/agents", dsaSpec())).status).toBe(500);
+    expect(existsSync(t.hermes.profileDir("finanzas"))).toBe(false);
+
+    t.hermes.setApiToolset = enable;
+    expect((await t.api.post("/api/agents", dsaSpec())).status).toBe(201);
   });
 
   it("removing a DSA deletes its profile, record and budget", async () => {

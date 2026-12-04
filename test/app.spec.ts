@@ -17,6 +17,19 @@ describe("HTTP surface", () => {
     expect((await t.api.get("/api/agents")).status).toBe(200);
   });
 
+  it("refuses a token of the right length in non-ASCII letters instead of crashing the request", async () => {
+    t = await createTestApp();
+    expect((await t.http.get("/api/agents").set("authorization", `Bearer ${"\u00f1".repeat(64)}`)).status).toBe(401);
+  });
+
+  it("takes big bodies only on the chat route, which needs them for attachments", async () => {
+    t = await createTestApp();
+    const big = { message: "x".repeat(2 * 1024 * 1024) };
+    expect((await t.http.post("/hooks/whatever").send(big)).status).toBe(413);
+    expect((await t.api.post("/api/agents").send(big)).status).toBe(413);
+    expect((await t.api.post("/api/bots/nadie/chat").send(big)).status).not.toBe(413);
+  });
+
   it("/v1 proxies to Mack with its own key and meters usage", async () => {
     let seen: { url: string; auth: string; body: string } | undefined;
     t = await createTestApp({

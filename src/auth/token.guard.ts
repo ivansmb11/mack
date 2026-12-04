@@ -8,7 +8,12 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 export const MACK_TOKEN = Symbol("MACK_TOKEN");
 
-const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+/** Constant-time string comparison. Compares bytes, not characters: a non-ASCII value has more bytes than letters. */
+export function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 /** Every route needs `Authorization: Bearer $MACK_TOKEN` unless marked @Public(). */
 @Injectable()

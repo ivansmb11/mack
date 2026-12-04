@@ -128,6 +128,28 @@ describe("A bot's screen", () => {
       ws.close();
     });
 
+    it("survives a malformed bot name in the stream URL", async () => {
+      const port = await echoApp();
+      const refused = await new Promise<boolean>((done) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/api/bots/%E0/screen/ws`);
+        ws.on("error", () => done(true));
+        ws.on("open", () => done(false));
+      });
+      expect(refused).toBe(true);
+      expect((await t.api.get("/healthz")).status).toBe(200);
+    });
+
+    it("closes the stream instead of crashing when the relay cannot start", async () => {
+      t = await createTestApp({ rfbConnector: () => spawn("/nonexistent/docker", [], { stdio: ["pipe", "pipe", "ignore"] }) });
+      await t.api.post("/api/agents", dsaSpec({ name: "dev" }));
+      await t.app.listen(0, "127.0.0.1");
+      const port = (t.app.getHttpServer().address() as AddressInfo).port;
+      const { ticket } = (await t.api.post("/api/bots/dev/screen/ticket")).body;
+      const { closed } = await open(port, `?ticket=${ticket}`);
+      expect(await closed).toBe(4001);
+      expect((await t.api.get("/healthz")).status).toBe(200);
+    });
+
     it("spends the ticket on first use", async () => {
       const port = await echoApp();
       const { ticket } = (await t.api.post("/api/bots/dev/screen/ticket")).body;

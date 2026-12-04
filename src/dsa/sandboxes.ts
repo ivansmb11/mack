@@ -3,7 +3,10 @@ import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
-const run = promisify(execFile);
+const exec = promisify(execFile);
+/** A wedged Docker daemon must not hang deletes and the janitor forever. */
+const DOCKER_TIMEOUT_MS = 60_000;
+const run = (bin: string, args: string[]) => exec(bin, args, { timeout: DOCKER_TIMEOUT_MS });
 
 /** The bots' own containers (one per profile on the sandbox computer), outside Hermes' lifecycle for deleted profiles. */
 export interface Sandboxes {

@@ -18,6 +18,20 @@ const SCREEN_PATH = /^\/api\/bots\/([^/]+)\/screen\/ws$/;
 const CLOSE_SCREEN_OFF = 4001;
 const CLOSE_BAD_TICKET = 4401;
 const CLOSE_PROTOCOL = 1003;
+/** A slow viewer must not make Mack buffer the whole framebuffer stream in memory. */
+const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
+const DRAIN_CHECK_MS = 50;
+
+/** The bot a screen-stream URL points at, or null for any other path or an undecodable name. */
+function screenBot(url: string | undefined): string | null {
+  const match = SCREEN_PATH.exec(new URL(url ?? "/", "http://mack").pathname);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Each bot's screen in Mack's dashboard: status, start, takeover and the live VNC stream. Browsers can't put the
@@ -40,8 +54,9 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
 
   onApplicationBootstrap() {
     this.adapterHost.httpAdapter.getHttpServer().on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-      const match = SCREEN_PATH.exec(new URL(req.url ?? "/", "http://mack").pathname);
-      if (match) this.wss.handleUpgrade(req, socket, head, (ws) => this.stream(decodeURIComponent(match[1]), req, ws));
+      const bot = screenBot(req.url);
+      if (!bot) return socket.destroy();
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.stream(bot, req, ws));
     });
   }
 
@@ -106,9 +121,19 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const filter = new RfbClientFilter(leaseWatcher(profileDir));
 
-    relay.stdout.on("data", (chunk: Buffer) => ws.send(chunk));
-    relay.on("exit", () => ws.readyState === ws.OPEN && ws.close(CLOSE_SCREEN_OFF, "la pantalla se apagó"));
+    const screenOff = () => ws.readyState === ws.OPEN && ws.close(CLOSE_SCREEN_OFF, "la pantalla se apagó");
+    relay.stdout.on("data", (chunk: Buffer) => {
+      ws.send(chunk);
+      if (ws.bufferedAmount > MAX_BUFFERED_BYTES) relay.stdout!.pause();
+    });
+    const drain = setInterval(() => relay.stdout!.isPaused() && ws.bufferedAmount < MAX_BUFFERED_BYTES && relay.stdout!.resume(), DRAIN_CHECK_MS);
+    relay.on("exit", screenOff);
+    relay.on("error", (err) => {
+      this.logger.warn(`Pantalla de ${bot}: no pude abrir el relay (${err.message})`);
+      screenOff();
+    });
     relay.stdin.on("error", () => ws.terminate());
+    ws.on("error", () => relay.kill());
     ws.on("message", (data, isBinary) => {
       if (!isBinary) return ws.close(CLOSE_PROTOCOL, "RFB es binario");
       try {
@@ -119,6 +144,9 @@ export class ScreenService implements OnApplicationBootstrap, OnModuleDestroy {
         ws.close(CLOSE_PROTOCOL, (err as Error).message.slice(0, 100));
       }
     });
-    ws.on("close", () => relay.kill());
+    ws.on("close", () => {
+      clearInterval(drain);
+      relay.kill();
+    });
   }
 }

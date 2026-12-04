@@ -130,7 +130,7 @@ export class EvalsService implements OnApplicationBootstrap {
     const cases = (await this.cases(agent)).filter((c) => !opts.only?.length || opts.only.includes(c.id));
     if (!cases.length) throw new NotFoundException("No hay casos que correr");
     const run = await this.prisma.evalRun.create({ data: { id: `eval-${randomBytes(4).toString("hex")}`, agent, total: cases.length } });
-    void this.execute(run.id, agent, cases);
+    this.execute(run.id, agent, cases).catch((err: Error) => this.logger.error(`Evals de ${agent}: no pude guardar el resultado: ${err.message}`));
     return toView(run);
   }
 

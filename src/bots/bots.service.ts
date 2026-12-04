@@ -13,7 +13,7 @@ import { type Attachment, type AttachmentInput, attachmentKind, buildTurn, extra
 import { ThreadsService, toUsage } from "../threads/threads.service.js";
 import { type Origin, readOrigin, withoutRoutineContext, withRoutineContext } from "../threads/turn-text.js";
 import { isSilentReply, type RoutinePost, type RoutineRun, readRoutinePosts, readRuns } from "./routine-runs.js";
-import { openSse, readSse } from "./sse.js";
+import { parseEventData, readSse, SseIdleError, type SseSend, streamSse } from "./sse.js";
 
 export type ChatMessage =
   | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; toolSteps: ToolStep[]; attachments: Attachment[]; at: string }
@@ -107,6 +107,8 @@ interface HermesRunStatus {
 }
 
 const JOB_ID = /^[a-f0-9]{12}$/;
+/** Hermes streams tool progress, so this much silence means the turn is stuck and is holding the bot's lane. */
+const CHAT_IDLE_MS = 15 * 60_000;
 
 const toIso = (seconds: number) => new Date(seconds * 1000).toISOString();
 
@@ -244,34 +246,41 @@ export class BotsService {
     await this.ledger.assertWithinBudget(name);
     const thread = await this.thread(name);
 
-    const send = openSse(res);
-    const busyWith = this.threads.queue.running(name);
-    if (busyWith) send("mack.waiting", { label: busyWith });
-    const release = await this.threads.queue.acquire(name, "owner", "chat con Iván");
-    try {
-      const unseen = await this.threads.unseenRoutineResults(name, thread);
-      const upstream = await this.hermes.request(name, `/api/sessions/${thread}/chat/stream`, {
-        method: "POST",
-        json: {
-          message: buildTurn(this.profiles.profileDir(name), withRoutineContext(message, unseen), attachments),
-          author: { id: "ivan", name: "Iván" },
-        },
-      });
-      if (!upstream.ok || !upstream.body) {
-        send("error", { message: `${name} no aceptó el mensaje: ${await upstream.text()}` });
-        return;
+    await streamSse(res, async (send) => {
+      const busyWith = this.threads.queue.running(name);
+      if (busyWith) send("mack.waiting", { label: busyWith });
+      const release = await this.threads.queue.acquire(name, "owner", "chat con Iván");
+      try {
+        await this.relayTurn(name, agent.model, thread, message, attachments, res, send);
+      } catch (err) {
+        if (err instanceof SseIdleError) send("error", { message: `${name} dejó de responder (${err.message}); solté su turno.` });
+        else throw err;
+      } finally {
+        release();
       }
-      for await (const { chunk, events } of readSse(upstream.body)) {
-        if (!res.writableEnded && !res.destroyed) res.write(chunk);
-        for (const e of events) {
-          if (e.event !== "run.completed") continue;
-          const usage = toUsage((JSON.parse(e.data) as { usage?: HermesUsage }).usage);
-          if (usage) await this.ledger.record(name, agent.model, usage, "chat");
-        }
+    });
+  }
+
+  private async relayTurn(name: string, model: string, thread: string, message: string, attachments: AttachmentInput[], res: Response, send: SseSend) {
+    const unseen = await this.threads.unseenRoutineResults(name, thread);
+    const upstream = await this.hermes.request(name, `/api/sessions/${thread}/chat/stream`, {
+      method: "POST",
+      json: {
+        message: buildTurn(this.profiles.profileDir(name), withRoutineContext(message, unseen), attachments),
+        author: { id: "ivan", name: "Iván" },
+      },
+    });
+    if (!upstream.ok || !upstream.body) {
+      send("error", { message: `${name} no aceptó el mensaje: ${await upstream.text()}` });
+      return;
+    }
+    for await (const { chunk, events } of readSse(upstream.body, CHAT_IDLE_MS)) {
+      if (!res.writableEnded && !res.destroyed) res.write(chunk);
+      for (const e of events) {
+        if (e.event !== "run.completed") continue;
+        const usage = toUsage(parseEventData<{ usage?: HermesUsage }>(e.data)?.usage);
+        if (usage) await this.ledger.record(name, model, usage, "chat");
       }
-    } finally {
-      release();
-      res.end();
     }
   }
 

@@ -13,6 +13,16 @@ function hermesError(body: unknown, fallback: string): string {
   return fallback;
 }
 
+/** undefined when the text isn't JSON: proxies and crashed gateways answer with HTML or plain text. */
+function parseJson(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** A profile's own API behind the Hermes host gateway (/p/<profile>/...), authenticated with its key. */
 @Injectable()
 export class HermesApi {
@@ -42,8 +52,9 @@ export class HermesApi {
   async json<T>(profile: string, path: string, init?: HermesInit): Promise<T> {
     const res = await this.request(profile, path, init);
     const text = await res.text();
-    const body = text ? JSON.parse(text) : null;
-    if (!res.ok) throw new HttpException(hermesError(body, `Hermes respondió ${res.status}`), res.status >= 500 ? 502 : res.status);
-    return body as T;
+    const body = parseJson(text);
+    if (!res.ok) throw new HttpException(hermesError(body, text.slice(0, 300) || `Hermes respondió ${res.status}`), res.status >= 500 ? 502 : res.status);
+    if (text && body === undefined) throw new HttpException(`Hermes respondió algo que no es JSON: ${text.slice(0, 120)}`, 502);
+    return (body ?? null) as T;
   }
 }

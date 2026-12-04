@@ -22,3 +22,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$disconnect();
   }
 }
+
+/** A write that hit a unique constraint (Prisma P2002), e.g. a concurrent insert of the same key. */
+export const isUniqueViolation = (err: unknown): boolean => (err as { code?: string } | null)?.code === "P2002";

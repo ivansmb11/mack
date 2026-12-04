@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { safeEqual } from "../auth/token.guard.js";
 import {
   ForbiddenException,
   Inject,
@@ -14,7 +15,7 @@ import { MACK_CONFIG, type MackConfig } from "../config/config.js";
 import { DsaService } from "../dsa/dsa.service.js";
 import type { Trigger, TriggerRun } from "../generated/prisma/client.js";
 import { MatrixService } from "../matrix/matrix.service.js";
-import { PrismaService } from "../prisma/prisma.service.js";
+import { isUniqueViolation, PrismaService } from "../prisma/prisma.service.js";
 import { type BackgroundTurn, newTurnId, ThreadsService } from "../threads/threads.service.js";
 import { compactPayload } from "./payload.js";
 import type { TriggerInput, TriggerPatch } from "./triggers.schemas.js";
@@ -51,7 +52,6 @@ const header = (headers: IncomingEvent["headers"], name: string) => {
   return Array.isArray(value) ? value[0] : value;
 };
 
-const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
  * Wakes bots on outside events, modeled on Grok Bot's routine triggers: authenticate the sender, drop
@@ -168,9 +168,17 @@ export class TriggersService implements OnApplicationBootstrap, OnModuleDestroy 
   private async store(triggerId: string, dedupeKey: string, eventName: string | null, body: unknown, status: "pending" | "ignored") {
     const existing = await this.prisma.triggerEvent.findUnique({ where: { triggerId_dedupeKey: { triggerId, dedupeKey } } });
     if (existing) return { status: "duplicate" as const, eventId: existing.id };
-    const event = await this.prisma.triggerEvent.create({
-      data: { triggerId, dedupeKey, eventName, payload: compactPayload(body), status },
-    });
+    let event: { id: number };
+    try {
+      event = await this.prisma.triggerEvent.create({
+        data: { triggerId, dedupeKey, eventName, payload: compactPayload(body), status },
+      });
+    } catch (err) {
+      // Senders retry fast: a redelivery can land between the lookup above and this insert.
+      if (!isUniqueViolation(err)) throw err;
+      const raced = await this.prisma.triggerEvent.findUniqueOrThrow({ where: { triggerId_dedupeKey: { triggerId, dedupeKey } } });
+      return { status: "duplicate" as const, eventId: raced.id };
+    }
     if (status === "pending") this.schedule(triggerId);
     return { status: status === "pending" ? ("accepted" as const) : ("ignored" as const), eventId: event.id };
   }
