@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEvalCases, useEvalMutations, useEvalRuns } from "@/hooks/queries";
 import { formatAgo, formatTokens } from "@/lib/format";
 import type { EvalCase, EvalCaseResult, EvalCheck, EvalRun } from "@/lib/types";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 function describeCheck(c: EvalCheck): string {
   if (c.type === "silent") return "Responde exactamente [SILENT]";
@@ -86,6 +87,7 @@ function RunSummary({ run, onRetry }: { run: EvalRun; onRetry: (id: string) => v
 }
 
 function CaseItem({ item, onRemove }: { item: EvalCase; onRemove: () => void }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <li className="flex items-start gap-2 py-2">
       <FlaskConical className="text-muted-foreground mt-0.5 size-4 shrink-0" />
@@ -94,10 +96,18 @@ function CaseItem({ item, onRemove }: { item: EvalCase; onRemove: () => void }) 
         <p className="text-muted-foreground truncate text-xs">{item.checks.map(describeCheck).join(" · ")}</p>
       </div>
       {!item.contract && (
-        <Button variant="ghost" size="icon" className="size-7" onClick={onRemove} aria-label={`Quitar caso ${item.name}`}>
+        <Button variant="ghost" size="icon" className="size-7" onClick={() => setConfirmDelete(true)} aria-label={`Quitar caso ${item.name}`}>
           <Trash2 />
         </Button>
       )}
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`¿Quitar el caso «${item.name}»?`}
+        description="Las próximas corridas ya no lo revisan. No se puede deshacer."
+        confirmLabel="Quitar"
+        onConfirm={onRemove}
+      />
     </li>
   );
 }

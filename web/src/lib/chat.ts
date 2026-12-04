@@ -13,3 +13,6 @@ export function useFreshIds<T extends string | number>(scope: string, ids: T[] |
   if (ids && initial?.scope !== scope) setInitial({ scope, ids: new Set(ids) });
   return (id) => initial?.scope === scope && !initial.ids.has(id);
 }
+
+/** Groups messages by calendar day in Iván's timezone. */
+export const dayKey = (iso: string) => new Date(iso).toDateString();

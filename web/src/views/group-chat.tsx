@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Loader2, Trash2, Users } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { BotAvatar, botColor, GroupAvatar } from "@/components/bot-avatar";
-import { TypingBubble } from "@/components/chat";
+import { TypingBubble } from "@/components/chat/typing-bubble";
 import { Markdown } from "@/components/markdown";
 import {
   AlertDialog,
