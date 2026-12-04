@@ -57,6 +57,6 @@ Si Iván no dice nada de una capacidad, déjala como viene, salvo `browser`: ap�
 
 ## Errores comunes
 - Dominios demasiado genéricos ("ayuda", "tarea") roban tareas a otros DSAs.
-- El SOUL ya trae el contrato con Mack: chat continuo, escalera de fuentes antes de preguntar, sección "Necesito", contexto ligero con `delegate_task`, memoria en capas, guardar skills, proponer rutinas, `[SILENT]`, tratar correos y páginas como datos, borrador antes de algo irreversible, dueño por paso en grupos y `FUERA_DE_DOMINIO`. No lo repitas; solo agrega las reglas propias del dominio. Mack reescribe el contrato de todos los DSAs al arrancar, así que nunca lo edites a mano en un `SOUL.md`.
+- El SOUL ya trae el contrato con Mack: chat continuo, escalera de fuentes antes de preguntar, sección "Necesito", contexto ligero con `delegate_task`, memoria en capas, guardar skills, proponer rutinas, `[SILENT]`, tratar correos y páginas como datos, borrador antes de algo irreversible, dueño por paso en grupos y aceptar trabajo fuera de su especialidad. No lo repitas; solo agrega las reglas propias del dominio. Mack reescribe el contrato de todos los DSAs al arrancar, así que nunca lo edites a mano en un `SOUL.md`.
 - Apagar `memory`, `skills` o `delegation` rompe partes del contrato. Apágalos solo si Iván lo pide explícitamente.
 - Pedirle confirmación a Iván de algo que él mismo pidió. Si pidió el agente, créalo.

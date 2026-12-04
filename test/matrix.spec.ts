@@ -64,17 +64,17 @@ describe("Matrix", () => {
     expect(res.body.message).toMatch(/100 \/ 100 tokens/);
   });
 
-  it("flags out-of-domain answers and isolates failures in fanout", async () => {
+  it("takes on work outside a bot's specialties and isolates failures in fanout", async () => {
     const hermes = sessionHermes(({ agent }) => {
       if (agent === "dev") throw new Error("connection refused");
-      return "FUERA_DE_DOMINIO: no es finanzas";
+      return "Listo, revisé tu sitio.";
     });
     t = await createTestApp({ fetch: hermes.fetch });
     await t.api.post("/api/agents", dsaSpec());
     await t.api.post("/api/agents", dsaSpec({ name: "dev", domains: ["bug"] }));
 
-    const res = await t.api.post("/api/matrix/fanout", [{ task: "a", agent: "finanzas" }, { task: "b", agent: "dev" }]);
-    expect(res.body.map((r: { status: string }) => r.status)).toEqual(["out_of_domain", "error"]);
+    const res = await t.api.post("/api/matrix/fanout", [{ task: "revisa mi sitio web", agent: "finanzas" }, { task: "b", agent: "dev" }]);
+    expect(res.body.map((r: { status: string }) => r.status)).toEqual(["ok", "error"]);
     expect(res.body[1].content).toMatch(/connection refused/);
   });
 

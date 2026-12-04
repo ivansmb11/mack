@@ -9,12 +9,10 @@ import { route, type RouteDecision } from "./route.js";
 
 export interface DispatchResult {
   agent: string;
-  status: "ok" | "out_of_domain" | "error";
+  status: "ok" | "unrouted" | "error";
   content: string;
   usage?: Usage;
 }
-
-const OUT_OF_DOMAIN = "FUERA_DE_DOMINIO";
 
 function matrixTurn(req: DispatchRequest): string {
   return [
@@ -47,19 +45,14 @@ export class MatrixService {
     journal: JournalOptions = {},
   ): Promise<DispatchResult> {
     const name = req.agent ?? (await this.route(req.task)).agent;
-    if (!name) return { agent: "", status: "out_of_domain", content: "Ningún DSA cubre esta tarea." };
+    if (!name) return { agent: "", status: "unrouted", content: "Ningún bot tiene esta tarea entre sus especialidades: hazla tú o pásasela al que mejor la haga con `agent`." };
     const agent = await this.dsas.get(name);
     if (!agent) return { agent: name, status: "error", content: `DSA "${name}" no existe.` };
 
     const body = origin.kind === "matrix" ? matrixTurn(req) : [req.context, req.task].filter(Boolean).join("\n\n");
     const turn = await this.threads.background(agent.name, origin, body, source, journal);
     if (turn.status === "error") return { agent: agent.name, status: "error", content: turn.content };
-    return {
-      agent: agent.name,
-      status: turn.content.trimStart().startsWith(OUT_OF_DOMAIN) ? "out_of_domain" : "ok",
-      content: turn.content,
-      usage: turn.usage,
-    };
+    return { agent: agent.name, status: "ok", content: turn.content, usage: turn.usage };
   }
 
   async fanout(requests: DispatchRequest[]): Promise<DispatchResult[]> {

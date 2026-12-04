@@ -34,7 +34,7 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 
 const DISPATCH_STATUS = {
   ok: { label: "Respondió", className: "text-green-900" },
-  out_of_domain: { label: "Fuera de su dominio", className: "text-muted-foreground" },
+  unrouted: { label: "Sin bot asignado", className: "text-muted-foreground" },
   error: { label: "Error", className: "text-red-900" },
 } as const;
 

@@ -17,6 +17,6 @@ console.log(await api("PATCH", "/api/bots/<name>", { domains /*, description, in
 ```
 
 ## Trampas
-- `instructions` REEMPLAZA el cuerpo del soul y el servidor le vuelve a pegar el contrato con Mack. Si partes de `~/.hermes/profiles/<name>/SOUL.md`, corta el texto antes de la sección del contrato (la que habla de "Necesito" y `FUERA_DE_DOMINIO`); si no, el contrato queda duplicado.
+- `instructions` REEMPLAZA el cuerpo del soul y el servidor le vuelve a pegar el contrato con Mack. Si partes de `~/.hermes/profiles/<name>/SOUL.md`, corta el texto antes de la sección del contrato (empieza con el encabezado del contrato con Mack y habla de "Necesito"); si no, el contrato queda duplicado.
 - `domains` reemplaza la lista completa: lee la actual con `GET /api/agents` y filtra, no la reescribas a mano.
 - Verifica después: `grep` en el `SOUL.md` del perfil y `matrix_route` con una frase de prueba.

@@ -50,7 +50,7 @@ export interface RouteDecision {
 
 export interface DispatchResult {
   agent: string;
-  status: "ok" | "out_of_domain" | "error";
+  status: "ok" | "unrouted" | "error";
   content: string;
   usage?: Usage;
 }
