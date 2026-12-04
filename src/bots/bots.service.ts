@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { Response } from "express";
 import { type AgentRecord, DsaService } from "../dsa/dsa.service.js";
@@ -5,7 +6,7 @@ import { HERMES, type Hermes } from "../hermes/hermes.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import type { RoutineInput } from "./bots.schemas.js";
 import { HermesApi } from "./hermes-api.js";
-import { type Attachment, type AttachmentInput, buildTurn, extractAttachments, resolveAttachment } from "./attachments.js";
+import { type Attachment, type AttachmentInput, buildTurn, extractAttachments, extractDeliverables, resolveAttachment } from "./attachments.js";
 import { ThreadsService, toUsage } from "../threads/threads.service.js";
 import { type Origin, readOrigin, withoutRoutineContext, withRoutineContext } from "../threads/turn-text.js";
 import { isSilentReply, type RoutinePost, type RoutineRun, readRoutinePosts, readRuns } from "./routine-runs.js";
@@ -109,7 +110,7 @@ export function toChat(rows: HermesMessage[], profileDir = ""): ChatMessage[] {
       continue;
     }
     const { content, attachments } =
-      row.role === "user" ? extractAttachments(profileDir, withoutRoutineContext(row.content)) : { content: row.content, attachments: [] };
+      row.role === "user" ? extractAttachments(profileDir, withoutRoutineContext(row.content)) : extractDeliverables(profileDir, homedir(), row.content);
     chat.push({ id: String(row.id), role: row.role, content, toolsUsed: row.role === "assistant" ? pendingTools : [], attachments, at });
     if (row.role === "assistant") pendingTools = [];
   }

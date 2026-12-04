@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestApp, dsaSpec } from "./helpers.js";
@@ -64,8 +64,8 @@ describe("Chat attachments", () => {
 
     expect(message.content).toBe("");
     expect(message.attachments).toEqual([
-      { kind: "file", name: "notas.txt", path: expect.stringMatching(/^mack-uploads\/.+\/notas\.txt$/) },
-      { kind: "image", name: "imagen", path: "native-inputs/abc/api_abc.png" },
+      { kind: "file", name: "notas.txt", path: expect.stringMatching(/^cache\/documents\/mack-uploads\/.+\/notas\.txt$/) },
+      { kind: "image", name: "imagen", path: "cache/documents/native-inputs/abc/api_abc.png" },
     ]);
     expect(filePath.endsWith(file.path)).toBe(true);
     expect(download.text).toBe("hola");
@@ -75,5 +75,42 @@ describe("Chat attachments", () => {
   it("needs a message or an attachment", async () => {
     await setup();
     expect((await t.api.post("/api/bots/finanzas/chat", { message: "  " })).status).toBe(400);
+  });
+
+  it("turns files the bot points at into attachments: PDFs from its workspace and screenshots from its cache", async () => {
+    const { stored } = await setup();
+    await t.api.post("/api/bots/finanzas/chat", { message: "mándame el reporte" });
+    const profile = t.hermes.profileDir("finanzas");
+    mkdirSync(join(profile, "workspace", "salida"), { recursive: true });
+    mkdirSync(join(profile, "images"), { recursive: true });
+    writeFileSync(join(profile, "workspace", "salida", "reporte.pdf"), "%PDF-1.7");
+    writeFileSync(join(profile, "images", "captura.png"), Buffer.from(PNG, "base64"));
+    writeFileSync(join(profile, "auth.json"), "{}");
+    stored.push({
+      id: 1,
+      role: "assistant",
+      content: [
+        "Listo, aquí está el reporte:",
+        "MEDIA:/workspace/salida/reporte.pdf",
+        `Y lo que veo en pantalla: ${join(profile, "images", "captura.png")}`,
+        "El script: `python3 /workspace/salida/reporte.pdf` y no existe /workspace/salida/otro.pdf ni " + join(profile, "auth.json"),
+      ].join("\n"),
+      tool_calls: null,
+      tool_name: null,
+      timestamp: 1,
+    });
+
+    const [message] = (await t.api.get("/api/bots/finanzas/messages")).body.slice(-1);
+
+    expect(message.attachments).toEqual([
+      { kind: "file", name: "reporte.pdf", path: "workspace/salida/reporte.pdf" },
+      { kind: "image", name: "captura.png", path: "images/captura.png" },
+    ]);
+    expect(message.content).not.toContain("MEDIA:");
+    expect(message.content).toContain("`python3 /workspace/salida/reporte.pdf`");
+    expect(message.content).toContain("/workspace/salida/otro.pdf");
+    const pdf = await t.http.get(`/api/bots/finanzas/attachments?path=${encodeURIComponent("workspace/salida/reporte.pdf")}`).set(auth);
+    expect(pdf.status).toBe(200);
+    expect((await t.http.get(`/api/bots/finanzas/attachments?path=auth.json`).set(auth)).status).toBe(400);
   });
 });

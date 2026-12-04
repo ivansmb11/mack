@@ -63,7 +63,7 @@ guardrails:
   # (Colima VM mack-bots), under gVisor. Hermes recreates a container when the image changes but not when
   # the runtime does: after changing `runtime`, remove the bots' containers (`~/.mack/bin/bots-docker rm -f`).
   sandbox:
-    image: mack-sandbox:desktop
+    image: mack-sandbox:desktop-2
     runtime: io.containerd.runsc.v1
     cpus: 1
     memoryMb: 2560

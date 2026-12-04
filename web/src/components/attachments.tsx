@@ -83,10 +83,10 @@ async function download(bot: string, attachment: ChatAttachment) {
   }
 }
 
-export function MessageAttachments({ bot, items }: { bot: string; items: ChatAttachment[] }) {
-  if (!items.length) return null;
+export function MessageAttachments({ bot, items, align = "end" }: { bot: string; items: ChatAttachment[]; align?: "start" | "end" }) {
+  if (!items?.length) return null;
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className={cn("flex flex-wrap gap-2", align === "end" ? "justify-end" : "justify-start")}>
       {items.map((a) =>
         a.kind === "image" ? <StoredImage key={a.path} bot={bot} path={a.path} /> : <FileChip key={a.path} name={a.name} onClick={() => download(bot, a)} />,
       )}

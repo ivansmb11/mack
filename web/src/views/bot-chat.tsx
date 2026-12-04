@@ -450,6 +450,7 @@ export function BotChatView({ name }: { name: string }) {
                           {m.content && (
                             <Bubble role={m.role}>{m.role === "assistant" ? <Markdown>{m.content}</Markdown> : <span className="whitespace-pre-wrap">{m.content}</span>}</Bubble>
                           )}
+                          {m.role === "assistant" && <MessageAttachments bot={name} items={m.attachments} align="start" />}
                         </>
                       )}
                     </li>

@@ -26,9 +26,12 @@ export type AttachmentInput = z.output<typeof AttachmentSchema>;
 export interface Attachment {
   kind: "image" | "file";
   name: string;
-  /** Relative to the profile's cache/documents; what the attachment download endpoint takes. */
+  /** Relative to the profile dir, inside one of SHAREABLE_ROOTS; what the attachment download endpoint takes. */
   path: string;
 }
+
+/** Where a bot's files may be served from: its workspace and Hermes' caches. Never its .env, auth or tokens. */
+const SHAREABLE_ROOTS = ["workspace", "cache", "images"];
 
 type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
@@ -63,22 +66,71 @@ export function buildTurn(profileDir: string, text: string, attachments: Attachm
 
 /** Splits the hints back out of a stored user message, so the chat shows the text and the attachments separately. */
 export function extractAttachments(profileDir: string, content: string): { content: string; attachments: Attachment[] } {
-  const docs = documentsDir(profileDir);
   const attachments: Attachment[] = [];
   const collect = (kind: Attachment["kind"]) => (_: string, path: string) => {
-    const rel = relative(docs, path.trim());
-    if (!rel.startsWith("..")) attachments.push({ kind, name: kind === "file" ? basename(rel) : "imagen", path: rel });
+    const rel = shareablePath(profileDir, path.trim());
+    if (rel) attachments.push({ kind, name: kind === "file" ? basename(rel) : "imagen", path: rel });
     return "";
   };
   const text = content.replace(FILE_HINT, collect("file")).replace(IMAGE_HINT, collect("image")).replace(TRAILING_LABEL, "").trim();
   return { content: text === NO_TEXT && attachments.length ? "" : text, attachments };
 }
 
-/** Absolute path of an attachment, refusing anything outside the profile's cache/documents. */
+/** The path relative to the profile dir when it sits inside a shareable root, else null. */
+function shareablePath(profileDir: string, absolute: string): string | null {
+  const rel = relative(resolve(profileDir), resolve(absolute));
+  const [root] = rel.split(sep);
+  return !rel.startsWith("..") && SHAREABLE_ROOTS.includes(root) && rel !== root ? rel : null;
+}
+
+/** Absolute path of an attachment, refusing anything outside the profile's shareable roots. */
 export function resolveAttachment(profileDir: string, path: string): string {
-  const docs = resolve(documentsDir(profileDir));
-  const absolute = resolve(docs, path);
-  if (!absolute.startsWith(docs + sep)) throw new BadRequestException("Adjunto inválido");
+  const absolute = resolve(profileDir, path);
+  if (!shareablePath(profileDir, absolute)) throw new BadRequestException("Adjunto inválido");
   if (!existsSync(absolute)) throw new NotFoundException("Ese adjunto ya no existe");
   return absolute;
+}
+
+/** Hermes Deliverable Mode's extension list (website/docs/user-guide/features/deliverable-mode.md), source code excluded. */
+const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
+const FILE_EXT = new Set([
+  "pdf", "docx", "doc", "odt", "rtf", "txt", "md", "epub", "xlsx", "xls", "ods", "csv", "tsv", "json", "xml", "yaml", "yml",
+  "pptx", "ppt", "odp", "key", "zip", "tar", "gz", "tgz", "html", "htm", "mp4", "mov", "webm", "mp3", "wav", "ogg", "m4a",
+]);
+const DELIVERABLE_PATH = /(?:MEDIA:\s*)?((?:~|\/)[^\s`'"<>()\[\]]+\.([A-Za-z0-9]{2,5}))(?![\w/])/g;
+const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
+
+/**
+ * The files a bot's reply points at, as attachments. Hermes' messaging gateways lift file paths out of replies and
+ * upload them (Deliverable Mode), but its API server, which Mack uses, leaves them as text. Paths inside the bot's
+ * container map to the profile: /workspace is mounted from <profile>/workspace and /root/.hermes from <profile>.
+ * Paths inside code are left alone, so commands and examples stay intact.
+ */
+export function extractDeliverables(profileDir: string, home: string, content: string): { content: string; attachments: Attachment[] } {
+  const toHost = (path: string) => {
+    if (path.startsWith("/workspace/")) return join(profileDir, path);
+    if (path.startsWith("/root/.hermes/")) return join(profileDir, path.slice("/root/.hermes/".length));
+    if (path.startsWith("~/")) return join(home, path.slice(2));
+    return path;
+  };
+  const attachments: Attachment[] = [];
+  const seen = new Set<string>();
+  const lift = (text: string) =>
+    text.replace(DELIVERABLE_PATH, (match, path: string, ext: string) => {
+      const kind = IMAGE_EXT.has(ext.toLowerCase()) ? "image" : FILE_EXT.has(ext.toLowerCase()) ? "file" : null;
+      const host = toHost(path);
+      const rel = kind && shareablePath(profileDir, host);
+      if (!kind || !rel || !existsSync(host)) return match;
+      if (!seen.has(rel)) attachments.push({ kind, name: basename(rel), path: rel });
+      seen.add(rel);
+      return "";
+    });
+  let out = "";
+  let last = 0;
+  for (const code of content.matchAll(CODE)) {
+    out += lift(content.slice(last, code.index)) + code[0];
+    last = code.index! + code[0].length;
+  }
+  out += lift(content.slice(last));
+  return { content: attachments.length ? out.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : content, attachments };
 }
