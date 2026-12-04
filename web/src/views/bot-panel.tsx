@@ -162,13 +162,16 @@ function ProfileTab({ profile }: { profile: BotProfile }) {
   const health = useHealth();
   const up = health.data?.find((h) => h.agent === profile.name)?.up;
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [form, setForm] = useState(() => ({
+  const saved = {
     description: profile.description,
     instructions: profile.instructions,
     domains: profile.domains.join(", "),
     provider: profile.provider,
     model: profile.model,
-  }));
+  };
+  // Only Iván's edits live in state: a refetch (window focus, avatar change) updates the rest without losing them.
+  const [edits, setEdits] = useState<Partial<typeof saved>>({});
+  const form = { ...saved, ...edits };
   const isDsa = profile.kind === "dsa";
   const dirty =
     form.description !== profile.description ||
@@ -179,15 +182,18 @@ function ProfileTab({ profile }: { profile: BotProfile }) {
 
   function save(e: FormEvent) {
     e.preventDefault();
-    update.mutate({
-      ...(form.description !== profile.description && { description: form.description }),
-      ...(form.instructions !== profile.instructions && { instructions: form.instructions }),
-      ...(form.domains !== profile.domains.join(", ") && { domains: form.domains.split(",").map((d) => d.trim()).filter(Boolean) }),
-      ...((form.provider !== profile.provider || form.model !== profile.model) && { model: { provider: form.provider, default: form.model } }),
-    });
+    update.mutate(
+      {
+        ...(form.description !== profile.description && { description: form.description }),
+        ...(form.instructions !== profile.instructions && { instructions: form.instructions }),
+        ...(form.domains !== profile.domains.join(", ") && { domains: form.domains.split(",").map((d) => d.trim()).filter(Boolean) }),
+        ...((form.provider !== profile.provider || form.model !== profile.model) && { model: { provider: form.provider, default: form.model } }),
+      },
+      { onSuccess: () => setEdits({}) },
+    );
   }
 
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setEdits((prev) => ({ ...prev, [key]: e.target.value }));
 
   return (
     <div className="space-y-6">
@@ -843,7 +849,7 @@ function PanelBody({ name, tab, onTabChange, onAskScreen }: { name: string; tab:
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <TabsContent value="perfil">
-          {profile.data ? <ProfileTab key={`${name}-${profile.dataUpdatedAt}`} profile={profile.data} /> : <Skeleton className="h-64" />}
+          {profile.data ? <ProfileTab key={name} profile={profile.data} /> : <Skeleton className="h-64" />}
         </TabsContent>
         <TabsContent value="pantalla">
           {profile.data ? <ScreenTab key={name} bot={name} sandboxed={profile.data.computer === "sandbox"} onAsk={onAskScreen} /> : <Skeleton className="h-64" />}

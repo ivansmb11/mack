@@ -1,7 +1,7 @@
 import { ArrowRight, MessageCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
-import { EmptyState } from "@/components/page-header";
+import { EmptyState, LoadError } from "@/components/page-header";
 import { JobStatusBadge, StatusDot } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,7 +75,11 @@ export function OverviewView({ onNavigate }: { onNavigate: (r: Route) => void })
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <Section title="Bots" action={<SeeAll onClick={() => onNavigate({ view: "matrix" })}>Matrix</SeeAll>}>
-          {bots.isLoading ? (
+          {bots.isError ? (
+            <div className="p-4">
+              <LoadError what="los bots" error={bots.error} onRetry={() => bots.refetch()} />
+            </div>
+          ) : bots.isLoading ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-9" />
               <Skeleton className="h-9" />
@@ -114,7 +118,11 @@ export function OverviewView({ onNavigate }: { onNavigate: (r: Route) => void })
         </Section>
 
         <Section title="Factory" action={<SeeAll onClick={() => onNavigate({ view: "factory" })}>Ver trabajos</SeeAll>}>
-          {jobs.isLoading ? (
+          {jobs.isError ? (
+            <div className="p-4">
+              <LoadError what="los trabajos" error={jobs.error} onRetry={() => jobs.refetch()} />
+            </div>
+          ) : jobs.isLoading ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-10" />
               <Skeleton className="h-10" />
@@ -147,7 +155,11 @@ export function OverviewView({ onNavigate }: { onNavigate: (r: Route) => void })
       </div>
 
       <Section title="Gasto de este mes" action={<SeeAll onClick={() => onNavigate({ view: "ledger" })}>Ledger</SeeAll>}>
-        {!ledger.data ? (
+        {ledger.isError ? (
+          <div className="p-4">
+            <LoadError what="el gasto" error={ledger.error} onRetry={() => ledger.refetch()} />
+          </div>
+        ) : !ledger.data ? (
           <Skeleton className="m-4 h-20" />
         ) : (
           <div className="grid gap-6 p-4 md:grid-cols-[16rem_minmax(0,1fr)]">

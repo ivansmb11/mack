@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/page-header";
 import { CheckCircle2, ChevronDown, CircleX, FlaskConical, Loader2, Play, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -119,7 +120,13 @@ export function EvalsTab({ bot }: { bot: string }) {
         Correr evals
       </Button>
 
-      {runs.isLoading ? <Skeleton className="h-24" /> : latest && <RunSummary run={latest} onRetry={(id) => start.mutate([id])} />}
+      {runs.isError ? (
+        <LoadError what="las corridas" error={runs.error} onRetry={() => runs.refetch()} />
+      ) : runs.isLoading ? (
+        <Skeleton className="h-24" />
+      ) : (
+        latest && <RunSummary run={latest} onRetry={(id) => start.mutate([id])} />
+      )}
 
       <div className="space-y-1 border-t pt-4">
         <p className="text-sm font-medium">Casos</p>

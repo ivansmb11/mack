@@ -1,6 +1,6 @@
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { EmptyState, PageHeader, Panel } from "@/components/page-header";
+import { EmptyState, LoadError, PageHeader, Panel } from "@/components/page-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -156,7 +156,9 @@ export function LedgerView() {
 
       <div className="space-y-6">
         <Panel>
-          {ledger.data ? (
+          {ledger.isError ? (
+            <LoadError what="el gasto del mes" error={ledger.error} onRetry={() => ledger.refetch()} />
+          ) : ledger.data ? (
             <div className="flex flex-wrap items-end justify-between gap-6">
               <div>
                 <p className="text-muted-foreground text-sm first-letter:uppercase">{month}</p>
@@ -180,7 +182,9 @@ export function LedgerView() {
         </Panel>
 
         <Panel title="Presupuestos por agente" description="Consumo del mes medido por Matrix y por /v1.">
-          {!budgets.data ? (
+          {budgets.isError ? (
+            <LoadError what="los presupuestos" error={budgets.error} onRetry={() => budgets.refetch()} />
+          ) : !budgets.data ? (
             <Skeleton className="h-24" />
           ) : budgets.data.length === 0 ? (
             <EmptyState>Cuando existan agentes, aquí verás su consumo contra su presupuesto.</EmptyState>

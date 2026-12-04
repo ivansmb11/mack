@@ -246,11 +246,15 @@ export class BotsService {
     await this.ledger.assertWithinBudget(name);
     const thread = await this.thread(name);
 
+    let browserLeft = false;
+    res.once("close", () => (browserLeft = true));
     await streamSse(res, async (send) => {
       const busyWith = this.threads.queue.running(name);
       if (busyWith) send("mack.waiting", { label: busyWith });
       const release = await this.threads.queue.acquire(name, "owner", "chat con Iván");
       try {
+        // Iván stopped the message while it waited for the lane: it was never sent, so don't send it now.
+        if (browserLeft) return;
         await this.relayTurn(name, agent.model, thread, message, attachments, res, send);
       } catch (err) {
         if (err instanceof SseIdleError) send("error", { message: `${name} dejó de responder (${err.message}); solté su turno.` });

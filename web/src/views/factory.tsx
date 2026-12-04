@@ -1,6 +1,6 @@
 import { ArrowLeft, GitBranch, Hammer, Loader2, Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { EmptyState } from "@/components/page-header";
+import { EmptyState, LoadError } from "@/components/page-header";
 import { JobTimeline } from "@/components/job-timeline";
 import { JobStatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
@@ -223,7 +223,11 @@ export function FactoryView() {
           </p>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {jobs.isLoading ? (
+          {jobs.isError ? (
+            <div className="p-4">
+              <LoadError what="los trabajos" error={jobs.error} onRetry={() => jobs.refetch()} />
+            </div>
+          ) : jobs.isLoading ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-16" />
               <Skeleton className="h-16" />

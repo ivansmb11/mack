@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/page-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Loader2, Trash2, Users } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -208,7 +209,11 @@ export function GroupChatView({ id }: { id: string }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6" aria-live="polite">
-        {messages.isLoading ? (
+        {messages.isError ? (
+          <div className="mx-auto max-w-3xl">
+            <LoadError what="la conversación" error={messages.error} onRetry={() => messages.refetch()} />
+          </div>
+        ) : messages.isLoading ? (
           <Skeleton className="mx-auto h-24 max-w-3xl" />
         ) : history.length === 0 && group ? (
           <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-[12vh] text-center">

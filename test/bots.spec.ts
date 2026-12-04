@@ -1,10 +1,12 @@
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { toChat } from "../src/bots/bots.service.js";
 import { mentions } from "../src/bots/groups.service.js";
 import { DSA_CONTRACT } from "../src/dsa/dsa.service.js";
 import { LedgerService } from "../src/ledger/ledger.service.js";
+import { ThreadsService } from "../src/threads/threads.service.js";
 import { chatReply, createTestApp, dsaSpec, sessionHermes } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
@@ -111,6 +113,35 @@ describe("Bots", () => {
     expect(hermes.calls.filter((c) => c.url.endsWith("/api/sessions"))).toHaveLength(1);
     expect(hermes.calls.find((c) => c.url.endsWith("/chat/stream"))?.body).toMatchObject({ message: "hola" });
     expect((await t.get<LedgerService>(LedgerService).monthSpend("finanzas")).tokens).toBe(200);
+  });
+
+  it("never sends a message Iván cancelled while it waited behind another turn", async () => {
+    const hermes = fakeHermes({
+      "POST /p/finanzas/api/sessions": () => json({ session: { id: "mack-finanzas" } }, 201),
+      "POST /api/sessions/mack-finanzas/chat/stream": () => sse(["done", {}]),
+    });
+    t = await createTestApp({ fetch: hermes.fetch });
+    await t.api.post("/api/agents", dsaSpec());
+    await t.app.listen(0, "127.0.0.1");
+    const port = (t.app.getHttpServer().address() as AddressInfo).port;
+    const lane = t.get<ThreadsService>(ThreadsService).queue;
+    const releaseRoutine = await lane.acquire("finanzas", "background", "rutina");
+
+    const abort = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/api/bots/finanzas/chat`, {
+      method: "POST",
+      signal: abort.signal,
+      headers: { authorization: `Bearer ${"t".repeat(64)}`, "content-type": "application/json" },
+      body: JSON.stringify({ message: "mejor no" }),
+    });
+    const reader = res.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("mack.waiting");
+    abort.abort();
+    await new Promise((r) => setTimeout(r, 50));
+    releaseRoutine();
+    await (await lane.acquire("finanzas", "owner", "check"))();
+
+    expect(hermes.calls.some((c) => c.url.endsWith("/chat/stream"))).toBe(false);
   });
 
   it("refuses to chat past the budget without touching Hermes", async () => {

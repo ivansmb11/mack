@@ -1,4 +1,4 @@
-import { ApiError, tokenStore } from "@/lib/api";
+import { ApiError, rejectUnauthorized, tokenStore } from "@/lib/api";
 
 export interface SseEvent {
   event: string;
@@ -13,6 +13,7 @@ export async function* postSse(path: string, body: unknown, signal?: AbortSignal
     headers: { "content-type": "application/json", authorization: `Bearer ${tokenStore.get() ?? ""}` },
     body: JSON.stringify(body),
   });
+  rejectUnauthorized(res);
   if (!res.ok || !res.body) {
     const text = await res.text();
     const message = (() => {
@@ -36,7 +37,16 @@ export async function* postSse(path: string, body: unknown, signal?: AbortSignal
       const lines = block.split("\n");
       const event = lines.find((l) => l.startsWith("event:"))?.slice(6).trim() ?? "message";
       const data = lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
-      if (data) yield { event, data: JSON.parse(data) };
+      const parsed = data && parseData(data);
+      if (parsed) yield { event, data: parsed };
     }
+  }
+}
+
+function parseData(data: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(data) as Record<string, unknown>;
+  } catch {
+    return null;
   }
 }

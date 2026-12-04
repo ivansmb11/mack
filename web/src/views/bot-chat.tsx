@@ -313,6 +313,8 @@ export function BotChatView({ name }: { name: string }) {
   const streaming = live !== null && !live.error;
   const currentTurn = useRef<Promise<void>>(Promise.resolve());
   const liveRunId = useRef<string | undefined>(undefined);
+  const streamAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => streamAbort.current?.abort(), []);
 
   useEffect(() => {
     setLive(null);
@@ -401,9 +403,11 @@ export function BotChatView({ name }: { name: string }) {
     let turn: LiveTurn = { user: message, attachments, reply: "", tools: [], historyCount: qc.getQueryData<ChatMessage[]>(keys.messages(name))?.length ?? 0 };
     setLive(turn);
     liveRunId.current = undefined;
+    const abort = new AbortController();
+    streamAbort.current = abort;
     try {
       const body = { message, attachments: attachments.map(({ name, type, data }) => ({ name, type, data })) };
-      for await (const { event, data } of postSse(`/api/bots/${name}/chat`, body)) {
+      for await (const { event, data } of postSse(`/api/bots/${name}/chat`, body, abort.signal)) {
         turn = applyEvent(turn, event, data);
         liveRunId.current = turn.runId;
         setLive(turn);
@@ -414,7 +418,12 @@ export function BotChatView({ name }: { name: string }) {
       qc.invalidateQueries({ queryKey: keys.ledger });
       setLive(null);
     } catch (err) {
-      setLive({ ...turn, error: (err as Error).message });
+      if (abort.signal.aborted) {
+        setLive(null);
+        await qc.invalidateQueries({ queryKey: keys.messages(name) });
+      } else setLive({ ...turn, error: (err as Error).message });
+    } finally {
+      if (streamAbort.current === abort) streamAbort.current = null;
     }
   }
 
@@ -424,9 +433,13 @@ export function BotChatView({ name }: { name: string }) {
     else window.location.hash = toHash({ view: "bot", name: "mack" });
   }
 
+  /** Before Hermes starts the run (queued behind another turn) there's no run to stop: dropping the request cancels it. */
   async function stop() {
     const runId = liveRunId.current;
-    if (!runId) return;
+    if (!runId) {
+      streamAbort.current?.abort();
+      return;
+    }
     await post(`/api/bots/${name}/runs/${runId}/stop`).catch((err: Error) => toast.error(err.message));
   }
 
@@ -614,7 +627,7 @@ export function BotChatView({ name }: { name: string }) {
               aria-label={`Mensaje para ${name}`}
             />
             {streaming && !draft.trim() && !pending.length ? (
-              <Button type="button" size="icon" variant="secondary" className="rounded-full" onClick={stop} disabled={!live?.runId} aria-label="Detener">
+              <Button type="button" size="icon" variant="secondary" className="rounded-full" onClick={stop} aria-label="Detener">
                 <Square />
               </Button>
             ) : (
