@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DsaService } from "../dsa/dsa.service.js";
 import type { Usage } from "../ledger/ledger.schemas.js";
-import { ThreadsService } from "../threads/threads.service.js";
+import { type JournalOptions, ThreadsService } from "../threads/threads.service.js";
 import type { Origin } from "../threads/turn-text.js";
 import { FETCH, type Fetch } from "./fetch.js";
 import type { DispatchRequest } from "./matrix.schemas.js";
@@ -44,6 +44,7 @@ export class MatrixService {
     req: DispatchRequest,
     source = "matrix",
     origin: Origin = { kind: "matrix", label: "Tarea de Mack" },
+    journal: JournalOptions = {},
   ): Promise<DispatchResult> {
     const name = req.agent ?? (await this.route(req.task)).agent;
     if (!name) return { agent: "", status: "out_of_domain", content: "Ningún DSA cubre esta tarea." };
@@ -51,7 +52,7 @@ export class MatrixService {
     if (!agent) return { agent: name, status: "error", content: `DSA "${name}" no existe.` };
 
     const body = origin.kind === "matrix" ? matrixTurn(req) : [req.context, req.task].filter(Boolean).join("\n\n");
-    const turn = await this.threads.background(agent.name, origin, body, source);
+    const turn = await this.threads.background(agent.name, origin, body, source, journal);
     if (turn.status === "error") return { agent: agent.name, status: "error", content: turn.content };
     return {
       agent: agent.name,

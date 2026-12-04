@@ -45,7 +45,7 @@ describe("Matrix", () => {
     const key = t.get<DsaService>(DsaService).apiKey("finanzas");
     expect((chat.init!.headers as Record<string, string>).authorization).toBe(`Bearer ${key}`);
     expect(hermes.turns[0]).toMatchObject({ session: "mack-finanzas", author: "Mack" });
-    expect(hermes.turns[0].message).toMatch(/^<<origen \{"kind":"matrix","label":"Tarea de Mack"\}>>/);
+    expect(hermes.turns[0].message).toMatch(/^<<origen \{"kind":"matrix","label":"Tarea de Mack","turn":"turn-[0-9a-f]+"\}>>/);
     expect(hermes.turns[0].message).toContain("Contexto de Mack:\nMXN");
     expect(hermes.turns[0].message).toContain("Tarea:\nResume mis gastos");
 

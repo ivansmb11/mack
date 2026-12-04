@@ -90,6 +90,8 @@ model FactoryJob {
   task       String
   maxIterations Int
   setupCommand  String?
+  /// Runs started; a job interrupted by a restart is retried on its own branch while this stays under the limit.
+  attempts   Int         @default(0)
   status     JobStatus   @default(queued)
   commits    Json        @default("[]")
   output     String?
@@ -188,6 +190,8 @@ model TriggerEvent {
   eventName  String?
   payload    String
   status     TriggerEventStatus @default(pending)
+  /// The journaled bot turn handling this event; a restart resumes that turn instead of firing the event twice.
+  turnId     String?
   runId      Int?
   receivedAt DateTime           @default(now())
 
@@ -208,4 +212,34 @@ model TriggerRun {
   at        DateTime @default(now())
 
   @@index([agent, at])
+}
+
+/// Durable journal of turns Iván didn't type (groups, Mack's tasks, triggers). Each is stored before it is sent,
+/// with its id in the turn's origin header, so after a restart Mack finds the reply in the bot's thread
+/// instead of running the turn twice, and turns that never started run then.
+model Turn {
+  id         String     @id
+  agent      String
+  kind       String
+  origin     Json
+  body       String
+  source     String
+  /// What the kind's finisher needs to act on the reply (group id, trigger events…).
+  context    Json       @default("{}")
+  status     TurnStatus @default(queued)
+  attempts   Int        @default(0)
+  reply      String?
+  failed     Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@index([status, createdAt])
+}
+
+enum TurnStatus {
+  queued
+  /// Sent to Hermes; the reply may already be in the thread.
+  running
+  done
 }

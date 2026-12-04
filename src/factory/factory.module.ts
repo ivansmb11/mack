@@ -1,11 +1,15 @@
 import { Module } from "@nestjs/common";
-import { AGENT_RUNNER } from "./agent-runner.js";
+import { AGENT_RUNNER, SANDBOX_JANITOR } from "./agent-runner.js";
 import { FactoryController } from "./factory.controller.js";
 import { FactoryService } from "./factory.service.js";
-import { sandboxSecrets, sandcastleRunner } from "./sandcastle.runner.js";
+import { dockerSandboxJanitor, sandboxSecrets, sandcastleRunner } from "./sandcastle.runner.js";
 
 @Module({
   controllers: [FactoryController],
-  providers: [FactoryService, { provide: AGENT_RUNNER, useFactory: () => sandcastleRunner(sandboxSecrets(process.env)) }],
+  providers: [
+    FactoryService,
+    { provide: AGENT_RUNNER, useFactory: () => sandcastleRunner(sandboxSecrets(process.env)) },
+    { provide: SANDBOX_JANITOR, useFactory: dockerSandboxJanitor },
+  ],
 })
 export class FactoryModule {}

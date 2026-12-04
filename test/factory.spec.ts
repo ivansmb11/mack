@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { JobRun } from "../src/factory/agent-runner.js";
 import { FactoryService } from "../src/factory/factory.service.js";
+import { PrismaService } from "../src/prisma/prisma.service.js";
 import { createTestApp } from "./helpers.js";
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
@@ -108,5 +109,33 @@ describe("Factory", () => {
     for (const path of [outside, notRepo, join(repo, "sub"), join(t.repos, "missing")])
       expect((await t.api.post("/api/factory/jobs", { repo: path, task: "una tarea cualquiera" })).status).toBe(400);
     expect((await t.api.post("/api/factory/jobs", { repo, task: "corta" })).status).toBe(400);
+  });
+
+  it("retries a job a restart cut off on its own branch, after removing the sandbox the dead run left behind", async () => {
+    let orphans = 1;
+    const runs: JobRun[] = [];
+    t = await createTestApp({
+      janitor: async () => ((orphans = 0), 1),
+      runner: async (run) => (runs.push(run), { commits: ["def456"], completed: true, output: "<promise>COMPLETE</promise>" }),
+    });
+    const repo = gitRepo(t.repos);
+    const prisma = t.get<PrismaService>(PrismaService);
+    const factory = t.get<FactoryService>(FactoryService);
+    const job = (await t.api.post("/api/factory/jobs", { repo, task: "Agrega /ping" })).body;
+    await factory.drain();
+    await prisma.factoryJob.update({ where: { id: job.id }, data: { status: "running", attempts: 1 } });
+
+    await factory.onApplicationBootstrap();
+    await factory.drain();
+
+    expect(orphans).toBe(0);
+    expect(await prisma.factoryJob.findUnique({ where: { id: job.id } })).toMatchObject({ status: "done", attempts: 2 });
+    expect(runs.map((r) => r.branch)).toEqual([job.branch, job.branch]);
+    const steps = (await t.api.get(`/api/factory/jobs/${job.id}/steps`)).body;
+    expect(JSON.stringify(steps)).toContain("se retoma en la misma rama");
+
+    await prisma.factoryJob.update({ where: { id: job.id }, data: { status: "running" } });
+    await factory.onApplicationBootstrap();
+    expect(await prisma.factoryJob.findUnique({ where: { id: job.id } })).toMatchObject({ status: "failed", error: "interrumpido por reinicios 2 veces" });
   });
 });

@@ -10,10 +10,11 @@ import request from "supertest";
 import { AppModule } from "../src/app.module.js";
 import { MACK_TOKEN } from "../src/auth/token.guard.js";
 import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../src/config/config.js";
-import { AGENT_RUNNER, type AgentRunner } from "../src/factory/agent-runner.js";
+import { AGENT_RUNNER, type AgentRunner, SANDBOX_JANITOR } from "../src/factory/agent-runner.js";
 import { fakeHermes, HERMES } from "../src/hermes/hermes.js";
 import { FETCH, type Fetch } from "../src/matrix/fetch.js";
 import { configureApp } from "../src/main.js";
+import { ThreadsService } from "../src/threads/threads.service.js";
 import { loadPacks } from "../src/packs/packs.js";
 import { PacksService } from "../src/packs/packs.service.js";
 
@@ -33,6 +34,7 @@ export interface TestAppOptions {
   pricing?: MackConfig["pricing"];
   fetch?: Fetch;
   runner?: AgentRunner;
+  janitor?: () => Promise<number>;
   maxConcurrent?: number;
 }
 
@@ -91,9 +93,12 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     .overrideProvider(PacksService).useValue(packs)
     .overrideProvider(FETCH).useValue(opts.fetch ?? (async () => new Response("{}")))
     .overrideProvider(AGENT_RUNNER).useValue(opts.runner ?? (async () => ({ commits: [], completed: true, output: "" })))
+    .overrideProvider(SANDBOX_JANITOR).useValue(opts.janitor ?? (async () => 0))
     .compile();
 
   const app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true })) as NestExpressApplication;
+  const threads = moduleRef.get(ThreadsService);
+  Object.assign(threads, { retryDelaysMs: [5, 5], pollMs: 5, resumeWaitMs: 100 });
   await app.init();
   const http = request(app.getHttpServer());
   const auth = { authorization: `Bearer ${TOKEN}` };

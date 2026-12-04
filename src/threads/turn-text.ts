@@ -18,6 +18,8 @@ export interface Origin {
   /** Group or trigger id, so the dashboard can link to it. */
   id?: string;
   label: string;
+  /** Journal id, so a restarted Mack can find this turn and its reply in the thread. */
+  turn?: string;
 }
 
 const clip = (text: string) => (text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[…recortado]` : text);

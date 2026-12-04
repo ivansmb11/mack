@@ -8,12 +8,13 @@ import { type MackConfig, MACK_CONFIG, PROJECT_ROOT } from "../config/config.js"
 import type { FactoryJob, FactoryStep, JobStatus } from "../generated/prisma/client.js";
 import { PacksService } from "../packs/packs.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { AGENT_RUNNER, type AgentRunner, type JobStep } from "./agent-runner.js";
+import { AGENT_RUNNER, type AgentRunner, type JobStep, SANDBOX_JANITOR, type SandboxJanitor } from "./agent-runner.js";
 import type { JobSpec } from "./factory.schemas.js";
 
 const OUTPUT_TAIL_CHARS = 4_000;
 const STEP_TEXT_CHARS = 2_000;
 const STEPS_PAGE = 500;
+const MAX_ATTEMPTS = 2;
 
 export type Job = Omit<FactoryJob, "commits" | "workflow"> & { commits: string[]; workflow: JobSpec["workflow"] };
 
@@ -52,17 +53,31 @@ export class FactoryService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly packs: PacksService,
     @Inject(AGENT_RUNNER) private readonly runner: AgentRunner,
+    @Inject(SANDBOX_JANITOR) private readonly janitor: SandboxJanitor,
     @Inject(MACK_CONFIG) config: MackConfig,
   ) {
     this.factoryConfig = config.factory;
     this.roots = config.factory.repoRoots.filter(existsSync).map((r) => realpathSync(r));
   }
 
+  /**
+   * A job a restart cut off goes back in the queue: Sandcastle reuses its branch and worktree, so the retry starts
+   * from the commits it already made. After MAX_ATTEMPTS it fails, so a job that crashes Mack can't loop forever.
+   */
   async onApplicationBootstrap() {
-    await this.prisma.factoryJob.updateMany({
-      where: { status: "running" },
-      data: { status: "failed", error: "interrupted by control plane restart", finishedAt: new Date() },
-    });
+    const removed = await this.janitor().catch((err: Error) => (this.logger.warn(`No pude limpiar sandboxes huérfanos: ${err.message}`), 0));
+    if (removed) this.logger.log(`Quité ${removed} sandbox(es) huérfano(s) de una corrida interrumpida`);
+    const interrupted = await this.prisma.factoryJob.findMany({ where: { status: "running" }, select: { id: true, attempts: true } });
+    for (const job of interrupted) {
+      const retry = job.attempts < MAX_ATTEMPTS;
+      await this.prisma.factoryJob.update({
+        where: { id: job.id },
+        data: retry
+          ? { status: "queued", startedAt: null }
+          : { status: "failed", error: `interrumpido por reinicios ${job.attempts} veces`, finishedAt: new Date() },
+      });
+      if (retry) await this.prisma.factoryStep.create({ data: { jobId: job.id, phase: "setup", kind: "status", text: "Mack se reinició a media corrida; se retoma en la misma rama", at: new Date() } });
+    }
     this.pump();
   }
 
@@ -143,7 +158,7 @@ export class FactoryService implements OnApplicationBootstrap {
       const queued = await tx.factoryJob.findMany({ where: { status: "queued" }, orderBy: { createdAt: "asc" }, take: limit });
       await tx.factoryJob.updateMany({
         where: { id: { in: queued.map((j) => j.id) } },
-        data: { status: "running", startedAt: new Date() },
+        data: { status: "running", startedAt: new Date(), attempts: { increment: 1 } },
       });
       return queued;
     });

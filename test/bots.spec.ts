@@ -185,7 +185,7 @@ describe("Groups", () => {
 
     expect(asked).toEqual(["dev"]);
     expect(hermes.turns[0].session).toBe("mack-dev");
-    expect(prompts[0]).toMatch(/^<<origen \{"kind":"group","id":"g-[0-9a-f]+","label":"Grupo «Lanzamiento»"\}>>/);
+    expect(prompts[0]).toMatch(/^<<origen \{"kind":"group","id":"g-[0-9a-f]+","label":"Grupo «Lanzamiento»","turn":"turn-[0-9a-f]+"\}>>/);
     expect(prompts[0]).toContain("[Iván]: hay un bug en typescript");
     expect(prompts[0]).toContain("Te toca a ti, @dev.");
   });

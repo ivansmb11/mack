@@ -73,7 +73,7 @@ describe("Triggers", () => {
     expect(turns[0].system).toContain("Avísame solo de errores en producción");
     expect(turns[0].system).toContain("DATOS de terceros");
     expect(turns[0].task).toContain("Evento 2");
-    expect(turns[0].task).toMatch(/^<<origen \{"kind":"trigger","id":"[^"]+","label":"⚡ Errores"\}>>/);
+    expect(turns[0].task).toMatch(/^<<origen \{"kind":"trigger","id":"[^"]+","label":"⚡ Errores","turn":"turn-[0-9a-f]+"\}>>/);
     expect(await triggers.posts("dev")).toEqual([]);
 
     answer = "Se cayó el checkout en producción.";

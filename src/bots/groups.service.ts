@@ -2,13 +2,13 @@ import { randomBytes } from "node:crypto";
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { Response } from "express";
 import { DsaService } from "../dsa/dsa.service.js";
-import type { Group, GroupMessage } from "../generated/prisma/client.js";
+import type { Group, GroupMessage, Turn } from "../generated/prisma/client.js";
 import { BudgetExceededError } from "../ledger/budget-exceeded.error.js";
 import { route } from "../matrix/route.js";
 import { MACK_CONFIG, type MackConfig } from "../config/config.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { GroupInput } from "./bots.schemas.js";
-import { ThreadsService } from "../threads/threads.service.js";
+import { type BackgroundTurn, ThreadsService } from "../threads/threads.service.js";
 import { openSse } from "./sse.js";
 
 export type GroupRecord = Omit<Group, "members"> & { members: string[] };
@@ -34,7 +34,9 @@ export class GroupsService {
     private readonly dsas: DsaService,
     private readonly threads: ThreadsService,
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
-  ) {}
+  ) {
+    threads.onFinished("group", (turn, outcome, recovered) => this.closeTurn(turn, outcome, recovered));
+  }
 
   async list(): Promise<GroupSummary[]> {
     const groups = await this.prisma.group.findMany({
@@ -91,7 +93,7 @@ export class GroupsService {
     for (let turn = 0; turn < MAX_BOT_TURNS && queue.length; turn++) {
       const agent = queue.shift()!;
       send("typing", { agent });
-      const reply = await this.ask(group, agent);
+      const reply = await this.ask(group, agent, turn);
       send("message", reply);
       if (!reply.error) queue.push(...mentions(reply.content, group.members).filter((n) => n !== agent && !queue.includes(n)));
     }
@@ -110,7 +112,7 @@ export class GroupsService {
   }
 
   /** The bot answers in its own thread, so it remembers the group the next time Iván talks to it directly. */
-  private async ask(group: GroupRecord, name: string): Promise<GroupMessage> {
+  private async ask(group: GroupRecord, name: string, depth: number): Promise<GroupMessage> {
     const agent = await this.dsas.get(name);
     if (!agent) return this.save(group.id, name, `@${name} ya no existe. Quítalo del grupo.`, true);
 
@@ -123,12 +125,38 @@ export class GroupsService {
     ].join("\n\n");
 
     try {
-      const turn = await this.threads.background(name, { kind: "group", id: group.id, label: `Grupo «${group.name}»` }, body, "group");
-      if (turn.status === "error") return this.save(group.id, name, `No pude responder: ${turn.content}`, true);
-      return this.save(group.id, name, turn.content.trim() || "(sin respuesta)");
+      const turn = await this.threads.background(name, { kind: "group", id: group.id, label: `Grupo «${group.name}»` }, body, "group", {
+        context: { groupId: group.id, depth },
+      });
+      return (turn.handled as GroupMessage | undefined) ?? this.save(group.id, name, "No pude publicar la respuesta.", true);
     } catch (err) {
       if (err instanceof BudgetExceededError) return this.save(group.id, name, `Llegué a mi presupuesto del mes (${err.message}).`, true);
       return this.save(group.id, name, `No pude responder: ${(err as Error).message}`, true);
+    }
+  }
+
+  /**
+   * Posts the bot's reply, live or after a restart. A resumed turn has no request driving the conversation any
+   * more, so it hands on to the bots it mentioned itself, within the same turn limit as a live exchange.
+   */
+  private async closeTurn(turn: Turn, outcome: BackgroundTurn, recovered: boolean): Promise<GroupMessage | undefined> {
+    const { groupId, depth } = turn.context as { groupId: string; depth: number };
+    const group = await this.prisma.group.findUnique({ where: { id: groupId } });
+    if (!group) return undefined;
+    const message =
+      outcome.status === "error"
+        ? await this.save(groupId, turn.agent, `No pude responder: ${outcome.content}`, true)
+        : await this.save(groupId, turn.agent, outcome.content.trim() || "(sin respuesta)");
+    if (recovered && !message.error) void this.handOn(toRecord(group), message, depth + 1);
+    return message;
+  }
+
+  private async handOn(group: GroupRecord, from: GroupMessage, depth: number): Promise<void> {
+    const queue = mentions(from.content, group.members).filter((n) => n !== from.author);
+    for (let turn = depth; turn < MAX_BOT_TURNS && queue.length; turn++) {
+      const agent = queue.shift()!;
+      const reply = await this.ask(group, agent, turn);
+      if (!reply.error) queue.push(...mentions(reply.content, group.members).filter((n) => n !== agent && !queue.includes(n)));
     }
   }
 

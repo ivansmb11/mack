@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentStreamEvent, claudeCode, createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
-import type { AgentRunner, JobRun, JobStep } from "./agent-runner.js";
+import type { AgentRunner, JobRun, JobStep, SandboxJanitor } from "./agent-runner.js";
 
 const COMPLETE = "<promise>COMPLETE</promise>";
 const SANDBOX_SKILLS = "/home/agent/.claude/skills";
@@ -30,6 +32,8 @@ export function stepFromStreamEvent(phase: string, event: AgentStreamEvent): Job
  * Secrets go in `sandboxEnv`, which Docker receives as `-e` flags. Sandcastle inlines an agent's own
  * env as `export K=V;` in the exec command, which would expose them in the container's `ps`.
  */
+const run = promisify(execFile);
+
 export function sandcastleRunner(sandboxEnv: Record<string, string>): AgentRunner {
   return async (job) => {
     const status = (phase: string, text: string) => job.onStep({ phase, kind: "status", text, at: new Date() });
@@ -93,4 +97,17 @@ export function sandboxSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
   else if (env.ANTHROPIC_API_KEY) secrets.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;
   if (env.FACTORY_GH_TOKEN) secrets.GH_TOKEN = env.FACTORY_GH_TOKEN;
   return secrets;
+}
+
+/**
+ * Sandcastle names every sandbox sandcastle-<uuid> and stops it when the run ends. One still around at boot belongs
+ * to a run the control plane lost; left alive it would keep committing to the branch the retried job reuses.
+ */
+export function dockerSandboxJanitor(): SandboxJanitor {
+  return async () => {
+    const { stdout } = await run("docker", ["ps", "-aq", "--filter", "name=^sandcastle-"]);
+    const ids = stdout.split("\n").filter(Boolean);
+    if (ids.length) await run("docker", ["rm", "-f", ...ids]);
+    return ids.length;
+  };
 }

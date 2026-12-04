@@ -15,6 +15,7 @@ import { DsaService } from "../dsa/dsa.service.js";
 import type { Trigger, TriggerRun } from "../generated/prisma/client.js";
 import { MatrixService } from "../matrix/matrix.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { type BackgroundTurn, newTurnId, ThreadsService } from "../threads/threads.service.js";
 import { compactPayload } from "./payload.js";
 import type { TriggerInput, TriggerPatch } from "./triggers.schemas.js";
 
@@ -69,12 +70,23 @@ export class TriggersService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly prisma: PrismaService,
     private readonly dsas: DsaService,
     private readonly matrix: MatrixService,
+    threads: ThreadsService,
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
-  ) {}
+  ) {
+    threads.onFinished("trigger", (turn, outcome) => this.recordRun(turn.id, turn.agent, (turn.context as { triggerId: string }).triggerId, outcome));
+  }
 
-  /** Events left pending or mid-run by a restart still get their turn. */
+  /**
+   * Events left pending by a restart still get their turn. Events already handed to a journaled turn are left to
+   * the journal, which collects the bot's reply instead of waking it twice for the same events.
+   */
   async onApplicationBootstrap() {
-    await this.prisma.triggerEvent.updateMany({ where: { status: "firing" }, data: { status: "pending" } });
+    const firing = await this.prisma.triggerEvent.findMany({ where: { status: "firing" }, select: { id: true, turnId: true } });
+    const journaled = new Set(
+      (await this.prisma.turn.findMany({ where: { id: { in: firing.flatMap((e) => (e.turnId ? [e.turnId] : [])) } }, select: { id: true } })).map((t) => t.id),
+    );
+    const orphaned = firing.filter((e) => !e.turnId || !journaled.has(e.turnId)).map((e) => e.id);
+    await this.prisma.triggerEvent.updateMany({ where: { id: { in: orphaned } }, data: { status: "pending", turnId: null } });
     const pending = await this.prisma.triggerEvent.findMany({ where: { status: "pending" }, distinct: ["triggerId"], select: { triggerId: true } });
     for (const { triggerId } of pending) this.schedule(triggerId);
   }
@@ -187,32 +199,34 @@ export class TriggersService implements OnApplicationBootstrap, OnModuleDestroy 
       take: MAX_EVENTS_PER_RUN,
     });
     if (!events.length) return;
-    const ids = events.map((e) => e.id);
-    await this.prisma.triggerEvent.updateMany({ where: { id: { in: ids } }, data: { status: "firing" } });
+    const turnId = newTurnId();
+    await this.prisma.triggerEvent.updateMany({ where: { id: { in: events.map((e) => e.id) } }, data: { status: "firing", turnId } });
 
-    let output: string;
-    let failed = false;
     try {
-      const result = await this.matrix.dispatch(
+      await this.matrix.dispatch(
         { agent: trigger.agent, context: systemNote(trigger), task: eventsBlock(events) },
         "trigger",
         { kind: "trigger", id: trigger.id, label: `⚡ ${trigger.name}` },
+        { id: turnId, context: { triggerId: trigger.id } },
       );
-      failed = result.status === "error";
-      output = result.content;
     } catch (err) {
-      failed = true;
-      output = (err as Error).message;
+      // Refused before the turn was journaled (out of budget, bot busy too long): record it here instead.
+      await this.recordRun(turnId, trigger.agent, trigger.id, { status: "error", content: (err as Error).message });
     }
+  }
 
-    const silent = !failed && isSilentReply(output);
+  /** Closes a trigger turn, live or resumed after a restart: one run for all the events it carried. */
+  private async recordRun(turnId: string, agent: string, triggerId: string, outcome: BackgroundTurn): Promise<void> {
+    const failed = outcome.status === "error";
+    const silent = !failed && isSilentReply(outcome.content);
+    const events = await this.prisma.triggerEvent.count({ where: { turnId } });
     const run = await this.prisma.triggerRun.create({
-      data: { triggerId: trigger.id, agent: trigger.agent, events: events.length, output: output.slice(0, MAX_OUTPUT_CHARS), silent, failed },
+      data: { triggerId, agent, events, output: outcome.content.slice(0, MAX_OUTPUT_CHARS), silent, failed },
     });
-    await this.prisma.triggerEvent.updateMany({ where: { id: { in: ids } }, data: { status: failed ? "failed" : "fired", runId: run.id } });
-    await this.prisma.trigger.update({ where: { id: trigger.id }, data: { lastFiredAt: run.at } });
+    await this.prisma.triggerEvent.updateMany({ where: { turnId }, data: { status: failed ? "failed" : "fired", runId: run.id } });
+    await this.prisma.trigger.update({ where: { id: triggerId }, data: { lastFiredAt: run.at } });
 
-    if (await this.prisma.triggerEvent.count({ where: { triggerId: trigger.id, status: "pending" } })) this.schedule(trigger.id);
+    if (await this.prisma.triggerEvent.count({ where: { triggerId, status: "pending" } })) this.schedule(triggerId);
   }
 
   private authenticate(trigger: Trigger, event: IncomingEvent) {

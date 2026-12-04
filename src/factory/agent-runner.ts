@@ -36,3 +36,7 @@ export interface RunnerResult {
 export type AgentRunner = (run: JobRun) => Promise<RunnerResult>;
 
 export const AGENT_RUNNER = Symbol("AGENT_RUNNER");
+
+/** Removes sandboxes a dead control plane left running; resolves with how many it removed. */
+export type SandboxJanitor = () => Promise<number>;
+export const SANDBOX_JANITOR = Symbol("SANDBOX_JANITOR");
