@@ -23,6 +23,7 @@ import type {
   LedgerSummary,
   RouteDecision,
   ScreenStatus,
+  BotFile,
   Subscription,
   Trigger,
   TriggerInput,
@@ -39,6 +40,8 @@ export const keys = {
   bots: ["bots"],
   bot: (name: string) => ["bots", name],
   screen: (name: string) => ["bots", name, "screen"],
+  files: (name: string) => ["bots", name, "files"],
+  allowlist: (name: string) => ["bots", name, "allowlist"],
   messages: (name: string) => ["bots", name, "messages"],
   routines: (name: string) => ["bots", name, "routines"],
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
@@ -398,4 +401,17 @@ export function useScreenMutations(name: string) {
     onError: fail,
   });
   return { takeOver: useMutation(action("takeover")), handBack: useMutation(action("handback")) };
+}
+
+export const useBotFiles = (name: string) => useQuery({ queryKey: keys.files(name), queryFn: () => api<BotFile[]>(`/api/bots/${name}/files`) });
+
+export const useAllowlist = (name: string) => useQuery({ queryKey: keys.allowlist(name), queryFn: () => api<string[]>(`/api/bots/${name}/allowlist`) });
+
+export function useRevokeAllowed(name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pattern: string) => api<string[]>(`/api/bots/${name}/allowlist?pattern=${encodeURIComponent(pattern)}`, { method: "DELETE" }),
+    onSuccess: (left) => qc.setQueryData(keys.allowlist(name), left),
+    onError: fail,
+  });
 }

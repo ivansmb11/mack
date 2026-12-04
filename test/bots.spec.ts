@@ -38,14 +38,25 @@ describe("toChat", () => {
   it("keeps what a person reads and attaches the tools used to the reply", () => {
     const chat = toChat([
       { id: 1, role: "user", content: "¿gastos?", tool_calls: null, tool_name: null, timestamp: 1 },
-      { id: 2, role: "assistant", content: "", tool_calls: [{ function: { name: "ledger_summary" } }], tool_name: null, timestamp: 2 },
+      { id: 2, role: "assistant", content: "", tool_calls: [{ function: { name: "ledger_summary" } }, { function: { name: "terminal", arguments: '{"command":"pkill  -f chromium","timeout":5}' } }], tool_name: null, timestamp: 2 },
       { id: 3, role: "tool", content: "{...}", tool_calls: null, tool_name: "ledger_summary", timestamp: 3 },
       { id: 4, role: "assistant", content: "Llevas $12", tool_calls: null, tool_name: null, timestamp: 4 },
       { id: 5, role: "session_meta", content: null, tool_calls: null, tool_name: null, timestamp: 5 },
     ]);
     expect(chat).toEqual([
-      { id: "1", role: "user", content: "¿gastos?", toolsUsed: [], attachments: [], at: new Date(1000).toISOString() },
-      { id: "4", role: "assistant", content: "Llevas $12", toolsUsed: ["ledger_summary"], attachments: [], at: new Date(4000).toISOString() },
+      { id: "1", role: "user", content: "¿gastos?", toolsUsed: [], toolSteps: [], attachments: [], at: new Date(1000).toISOString() },
+      {
+        id: "4",
+        role: "assistant",
+        content: "Llevas $12",
+        toolsUsed: ["ledger_summary", "terminal"],
+        toolSteps: [
+          { name: "ledger_summary", detail: "" },
+          { name: "terminal", detail: "pkill -f chromium" },
+        ],
+        attachments: [],
+        at: new Date(4000).toISOString(),
+      },
     ]);
   });
 });

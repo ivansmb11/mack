@@ -37,6 +37,23 @@ export class BotsController {
     res.sendFile(await this.bots.attachment(name, path ?? ""), { dotfiles: "allow" });
   }
 
+  @Get(":name/files")
+  files(@Param("name") name: string) {
+    return this.bots.files(name);
+  }
+
+  @Get(":name/allowlist")
+  allowlist(@Param("name") name: string) {
+    return this.bots.allowlist(name);
+  }
+
+  /** The pattern travels in the query: Hermes' patterns have spaces and slashes ("script execution via -e/-c flag"). */
+  @Delete(":name/allowlist")
+  revokeAllowed(@Param("name") name: string, @Query("pattern") pattern: string) {
+    if (!pattern) throw new NotFoundException("Falta el patrón");
+    return this.bots.revokeAllowed(name, pattern);
+  }
+
   @Get(":name/messages")
   messages(@Param("name") name: string) {
     return this.bots.messages(name);

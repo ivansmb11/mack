@@ -97,6 +97,8 @@ const FILE_EXT = new Set([
   "pdf", "docx", "doc", "odt", "rtf", "txt", "md", "epub", "xlsx", "xls", "ods", "csv", "tsv", "json", "xml", "yaml", "yml",
   "pptx", "ppt", "odp", "key", "zip", "tar", "gz", "tgz", "html", "htm", "mp4", "mov", "webm", "mp3", "wav", "ogg", "m4a",
 ]);
+export const attachmentKind = (name: string): Attachment["kind"] => (IMAGE_EXT.has(name.split(".").pop()?.toLowerCase() ?? "") ? "image" : "file");
+
 const DELIVERABLE_PATH = /(?:MEDIA:\s*)?((?:~|\/)[^\s`'"<>()\[\]]+\.([A-Za-z0-9]{2,5}))(?![\w/])/g;
 const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
 

@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { FileText, ImageOff, X } from "lucide-react";
-import { toast } from "sonner";
-import { type PendingAttachment, fetchAttachment, formatBytes } from "@/lib/attachments";
+import { Download, FileText, ImageOff, X } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { type PendingAttachment, fetchAttachment, formatBytes, openAttachment } from "@/lib/attachments";
 import type { ChatAttachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-function FileChip({ name, detail, onClick, onRemove }: { name: string; detail?: string; onClick?: () => void; onRemove?: () => void }) {
+export function FileChip({ name, detail, onClick, onRemove }: { name: string; detail?: string; onClick?: () => void; onRemove?: () => void }) {
   return (
     <span className="bg-background flex max-w-60 items-center gap-2 rounded-lg border py-1.5 pr-2 pl-2.5 text-sm">
       <FileText className="text-muted-foreground size-4 shrink-0" />
@@ -50,7 +52,7 @@ export function PendingAttachments({ items, onRemove, className }: { items: Pend
   );
 }
 
-function StoredImage({ bot, path }: { bot: string; path: string }) {
+export function StoredImage({ bot, path, name = "Imagen adjunta", className }: { bot: string; path: string; name?: string; className?: string }) {
   const image = useQuery({
     queryKey: ["attachment", bot, path],
     queryFn: async () => URL.createObjectURL(await fetchAttachment(bot, path)),
@@ -65,22 +67,33 @@ function StoredImage({ bot, path }: { bot: string; path: string }) {
       </span>
     );
   if (!image.data) return <span className="bg-muted block size-24 animate-pulse rounded-lg" />;
-  return (
-    <a href={image.data} target="_blank" rel="noreferrer">
-      <img src={image.data} alt="Imagen adjunta" className="max-h-64 max-w-full rounded-lg border object-contain" />
-    </a>
-  );
+  return <ImageViewer src={image.data} name={name} className={className} />;
 }
 
-async function download(bot: string, attachment: ChatAttachment) {
-  try {
-    const url = URL.createObjectURL(await fetchAttachment(bot, attachment.path));
-    const link = Object.assign(document.createElement("a"), { href: url, download: attachment.name });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  } catch (err) {
-    toast.error((err as Error).message);
-  }
+/** A picture that opens full size over the page, with a way to save it. */
+function ImageViewer({ src, name, className }: { src: string; name: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="cursor-zoom-in" aria-label={`Ver ${name} en grande`}>
+        <img src={src} alt={name} className={cn("max-h-64 max-w-full rounded-lg border object-contain", className)} />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[94vh] max-w-[94vw] flex-col gap-3 p-4 sm:max-w-[94vw]">
+          <div className="flex items-center gap-2 pr-8">
+            <DialogTitle className="truncate text-base">{name}</DialogTitle>
+            <Button asChild size="sm" variant="outline" className="ml-auto">
+              <a href={src} download={name}>
+                <Download />
+                Guardar
+              </a>
+            </Button>
+          </div>
+          <img src={src} alt={name} className="min-h-0 flex-1 object-contain" />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 export function MessageAttachments({ bot, items, align = "end" }: { bot: string; items: ChatAttachment[]; align?: "start" | "end" }) {
@@ -88,7 +101,7 @@ export function MessageAttachments({ bot, items, align = "end" }: { bot: string;
   return (
     <div className={cn("flex flex-wrap gap-2", align === "end" ? "justify-end" : "justify-start")}>
       {items.map((a) =>
-        a.kind === "image" ? <StoredImage key={a.path} bot={bot} path={a.path} /> : <FileChip key={a.path} name={a.name} onClick={() => download(bot, a)} />,
+        a.kind === "image" ? <StoredImage key={a.path} bot={bot} path={a.path} name={a.name} /> : <FileChip key={a.path} name={a.name} onClick={() => openAttachment(bot, a)} />,
       )}
     </div>
   );

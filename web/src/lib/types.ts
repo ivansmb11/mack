@@ -133,7 +133,7 @@ export interface ChatAttachment {
 
 /** A routine's result appears in the bot's chat as if the bot posted it. */
 export type ChatMessage =
-  | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; attachments: ChatAttachment[]; at: string }
+  | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; toolSteps?: ToolStep[]; attachments: ChatAttachment[]; at: string }
   | { id: string; role: "routine"; content: string; routine: { id: string; name: string }; failed: boolean; at: string }
   | { id: string; role: "activity"; content: string; origin: ActivityOrigin; toolsUsed: string[]; at: string };
 
@@ -298,4 +298,18 @@ export interface ScreenStatus {
   /** Who drives the screen: the bot, or Iván after taking over. */
   holder: "agent" | "human";
   geometry: string;
+}
+
+/** One tool call in a reply, with what it did in a line. */
+export interface ToolStep {
+  name: string;
+  detail: string;
+}
+
+export interface BotFile {
+  name: string;
+  path: string;
+  kind: "image" | "file";
+  size: number;
+  modifiedAt: string;
 }

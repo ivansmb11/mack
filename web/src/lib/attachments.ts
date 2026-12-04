@@ -1,3 +1,5 @@
+import type { ChatAttachment } from "@/lib/types";
+import { toast } from "sonner";
 import { tokenStore } from "@/lib/api";
 
 export const MAX_ATTACHMENTS = 8;
@@ -61,3 +63,15 @@ export async function fetchAttachment(bot: string, path: string): Promise<Blob> 
 
 export const formatBytes = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** PDFs open in a new tab (the browser previews them); everything else downloads. */
+export async function openAttachment(bot: string, attachment: Pick<ChatAttachment, "path" | "name">) {
+  try {
+    const url = URL.createObjectURL(await fetchAttachment(bot, attachment.path));
+    if (attachment.name.toLowerCase().endsWith(".pdf")) window.open(url, "_blank", "noopener");
+    else Object.assign(document.createElement("a"), { href: url, download: attachment.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    toast.error((err as Error).message);
+  }
+}

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CalendarClock, Loader2, Monitor, PanelRight, Paperclip, ShieldAlert, Square, Users, Workflow, Wrench, Zap } from "lucide-react";
+import { ArrowUp, CalendarClock, ChevronDown, Loader2, Monitor, PanelRight, Paperclip, ShieldAlert, Square, Users, Workflow, Wrench, Zap } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AvatarState } from "open-bot-avatar";
@@ -16,12 +16,13 @@ import { post } from "@/lib/api";
 import { MAX_ATTACHMENTS, type PendingAttachment, prepareAttachment } from "@/lib/attachments";
 import { formatClock } from "@/lib/format";
 import { postSse } from "@/lib/sse";
-import type { ActivityOrigin, ApprovalChoice, ApprovalRequest, ChatMessage } from "@/lib/types";
+import type { ActivityOrigin, ApprovalChoice, ApprovalRequest, ChatMessage, ToolStep } from "@/lib/types";
 import { enterAnimation, messageGap } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 import { BotPanel, type PanelTab } from "@/views/bot-panel";
 import { ScreenActivity, ScreenPane, TakeoverCard } from "@/components/bot-screen";
 import { splitTakeover, usesScreen } from "@/lib/screen";
+import { type Need, readNeeds } from "@/lib/needs";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { toHash } from "@/hooks/use-hash-route";
 
@@ -57,7 +58,7 @@ function faceState(turn: LiveTurn | null): AvatarState {
 const CHOICE_LABEL: Record<ApprovalChoice, string> = {
   once: "Permitir esta vez",
   session: "Permitir en este chat",
-  always: "Permitir siempre",
+  always: "Siempre este tipo",
   deny: "No",
 };
 
@@ -76,15 +77,57 @@ function DaySeparator({ iso }: { iso: string }) {
   );
 }
 
-function ToolsUsed({ tools }: { tools: string[] }) {
+function ToolsUsed({ tools, steps = [] }: { tools: string[]; steps?: ToolStep[] }) {
+  const [open, setOpen] = useState(false);
   if (!tools.length) return null;
   const unique = [...new Set(tools)];
-  return (
-    <p className="text-muted-foreground mb-1.5 flex items-center gap-1.5 text-xs">
+  const summary = (
+    <>
       <Wrench className="size-3" />
       Usó {unique.slice(0, 4).join(", ")}
       {unique.length > 4 && ` y ${unique.length - 4} más`}
-    </p>
+    </>
+  );
+  if (!steps.length) return <p className="text-muted-foreground mb-1.5 flex items-center gap-1.5 text-xs">{summary}</p>;
+  return (
+    <div className="mb-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-xs transition-colors"
+      >
+        {summary}
+        <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <ol className="border-l-gray-alpha-400 mt-1.5 ml-1.5 space-y-1 border-l pl-3">
+          {steps.map((step, i) => (
+            <li key={i} className="text-xs">
+              <span className="text-muted-foreground">{step.name}</span>
+              {step.detail && <code className="bg-secondary ml-2 rounded px-1.5 py-0.5 font-mono break-all">{step.detail}</code>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** Each "Necesito" question's sample answer as a chip; picking one adds "N. answer" to the draft to edit or send. */
+function QuickReplies({ needs, onPick }: { needs: Need[]; onPick: (line: string) => void }) {
+  const answerable = needs.filter((n) => n.example);
+  if (!answerable.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-muted-foreground text-xs">Responder rápido:</span>
+      {answerable.map((n) => (
+        <Button key={n.number} variant="outline" size="sm" className="h-auto rounded-full py-1 font-normal whitespace-normal" title={n.question} onClick={() => onPick(`${n.number}. ${n.example}`)}>
+          {answerable.length > 1 && <span className="text-muted-foreground">{n.number}.</span>}
+          {n.example}
+        </Button>
+      ))}
+    </div>
   );
 }
 
@@ -132,7 +175,8 @@ function Bubble({ role, children, error }: { role: "user" | "assistant"; childre
   return (
     <div
       className={cn(
-        "w-fit max-w-[min(68ch,85%)] rounded-xl px-4 py-2.5 text-[15px] leading-relaxed",
+        "w-fit rounded-xl px-4 py-2.5 text-[15px] leading-relaxed",
+        role === "user" ? "max-w-[min(68ch,85%)]" : "max-w-[min(80ch,94%)]",
         role === "user" ? "bg-primary text-primary-foreground ml-auto rounded-br-sm" : "bg-secondary rounded-bl-sm",
         error && "text-destructive",
       )}
@@ -167,12 +211,24 @@ function ApprovalCard({ approval, bot, onAnswered }: { approval: ApprovalRequest
       {approval.command && <pre className="bg-background mt-3 overflow-x-auto rounded-md border p-2.5 font-mono text-xs whitespace-pre-wrap">{approval.command}</pre>}
       <div className="mt-3 flex flex-wrap gap-2">
         {approval.choices.map((c) => (
-          <Button key={c} size="sm" variant={c === "once" ? "default" : c === "deny" ? "ghost" : "secondary"} disabled={sending !== null} onClick={() => answer(c)}>
+          <Button
+            key={c}
+            size="sm"
+            variant={c === "once" ? "default" : c === "deny" ? "ghost" : "secondary"}
+            disabled={sending !== null}
+            onClick={() => answer(c)}
+            title={c === "always" && approval.description ? `Deja de preguntarte por cualquier comando de tipo "${approval.description}"` : undefined}
+          >
             {sending === c && <Loader2 className="animate-spin" />}
             {CHOICE_LABEL[c]}
           </Button>
         ))}
       </div>
+      {approval.choices.includes("always") && approval.description && (
+        <p className="text-muted-foreground mt-2 text-xs">
+          "Siempre este tipo" deja de preguntarte por comandos de tipo "{approval.description}". Lo puedes revocar en su Perfil.
+        </p>
+      )}
     </div>
   );
 }
@@ -271,6 +327,8 @@ export function BotChatView({ name }: { name: string }) {
     setPanel(null);
     setScreenOpen(true);
   };
+
+  const askForScreen = () => void send("Abre tu pantalla con computer_use para que pueda verte trabajar.");
 
   const touchedScreen = live?.tools.some((t) => usesScreen(t.name)) ?? false;
   useEffect(() => {
@@ -474,12 +532,15 @@ export function BotChatView({ name }: { name: string }) {
                         <ActivityPost message={m} onOpen={openOrigin} />
                       ) : (
                         <>
-                          {m.role === "assistant" && <ToolsUsed tools={m.toolsUsed} />}
+                          {m.role === "assistant" && <ToolsUsed tools={m.toolsUsed} steps={m.toolSteps} />}
                           {m.role === "user" && <MessageAttachments bot={name} items={m.attachments} />}
                           {shown && (
                             <Bubble role={m.role}>{m.role === "assistant" ? <Markdown>{shown}</Markdown> : <span className="whitespace-pre-wrap">{shown}</span>}</Bubble>
                           )}
                           {m.role === "assistant" && <MessageAttachments bot={name} items={m.attachments} align="start" />}
+                          {m.role === "assistant" && !live && i === history.length - 1 && (
+                            <QuickReplies needs={readNeeds(shown)} onPick={(line) => setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${line}` : line))} />
+                          )}
                           {pendingTakeover && (
                             <TakeoverCard bot={name} reason={pendingTakeover} onOpenScreen={openScreen} onContinue={() => send("Listo, ya lo hice. Sigue.")} />
                           )}
@@ -566,9 +627,9 @@ export function BotChatView({ name }: { name: string }) {
       </section>
 
       {wide && screenOpen && (
-        <ScreenPane bot={name} onClose={() => setScreenOpen(false)} onAsk={() => send("Abre tu pantalla con computer_use para que pueda verte trabajar.")} />
+        <ScreenPane bot={name} onClose={() => setScreenOpen(false)} onAsk={askForScreen} />
       )}
-      <BotPanel name={name} tab={panel} onTabChange={(t) => (t && setScreenOpen(false), setPanel(t))} />
+      <BotPanel name={name} tab={panel} onTabChange={(t) => (t && setScreenOpen(false), setPanel(t))} onAskScreen={askForScreen} />
     </div>
   );
 }

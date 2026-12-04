@@ -113,4 +113,33 @@ describe("Chat attachments", () => {
     expect(pdf.status).toBe(200);
     expect((await t.http.get(`/api/bots/finanzas/attachments?path=auth.json`).set(auth)).status).toBe(400);
   });
+
+  it("lists what the bot delivered and its notes, newest first, ready to download", async () => {
+    await setup();
+    const workspace = join(t.hermes.profileDir("finanzas"), "workspace");
+    mkdirSync(join(workspace, "salida"), { recursive: true });
+    mkdirSync(join(workspace, "notas"), { recursive: true });
+    writeFileSync(join(workspace, "salida", "reporte.pdf"), "%PDF");
+    writeFileSync(join(workspace, "notas", "pendientes.md"), "- algo");
+    writeFileSync(join(workspace, "scratch.py"), "print(1)");
+
+    const files = (await t.api.get("/api/bots/finanzas/files")).body as { path: string; kind: string }[];
+
+    expect(files.map((f) => f.path).sort()).toEqual(["workspace/notas/pendientes.md", "workspace/salida/reporte.pdf"]);
+    expect(files.every((f) => f.kind === "file")).toBe(true);
+  });
+});
+
+describe("Always-allowed commands", () => {
+  it("lists what Iván allowed forever and lets him take it back", async () => {
+    t = await createTestApp();
+    await t.api.post("/api/agents", dsaSpec());
+    const config = join(t.hermes.profileDir("finanzas"), "config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8") + "command_allowlist:\n  - script execution via -e/-c flag\n  - recursive delete\n");
+
+    expect((await t.api.get("/api/bots/finanzas/allowlist")).body).toEqual(["script execution via -e/-c flag", "recursive delete"]);
+    const left = await t.api.delete(`/api/bots/finanzas/allowlist?pattern=${encodeURIComponent("recursive delete")}`);
+    expect(left.body).toEqual(["script execution via -e/-c flag"]);
+    expect(readFileSync(config, "utf8")).not.toContain("recursive delete");
+  });
 });

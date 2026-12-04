@@ -1,6 +1,8 @@
 import { Box, Check, ChevronDown, Copy, Eye, EyeOff, FlaskConical, KeyRound, Laptop, Loader2, MoreHorizontal, Pause, Play, Plug, Plus, Search, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
+import { FileChip, StoredImage } from "@/components/attachments";
+import { openAttachment } from "@/lib/attachments";
 import { ScreenTab } from "@/components/bot-screen";
 import { LookPicker } from "@/components/look-picker";
 import { Markdown } from "@/components/markdown";
@@ -27,14 +29,14 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EvalsTab } from "./evals-tab";
 import { Textarea } from "@/components/ui/textarea";
-import { useAgentAction, useBotProfile, useConnectionCatalog, useConnectionMutations, useConnections, useHealth, useRoutineMutations, useRoutineRuns, useRoutines, useTriggerMutations, useTriggers, useUpdateBot } from "@/hooks/queries";
+import { useAgentAction, useAllowlist, useBotFiles, useBotProfile, useRevokeAllowed, useConnectionCatalog, useConnectionMutations, useConnections, useHealth, useRoutineMutations, useRoutineRuns, useRoutines, useTriggerMutations, useTriggers, useUpdateBot } from "@/hooks/queries";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { formatAgo, formatTokens, formatUsd } from "@/lib/format";
 import type { BotProfile, CatalogEntry, Connection, Routine, Trigger, TriggerKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
-export type PanelTab = "perfil" | "pantalla" | "rutinas" | "eventos" | "conexiones" | "evals";
+export type PanelTab = "perfil" | "pantalla" | "archivos" | "rutinas" | "eventos" | "conexiones" | "evals";
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -76,6 +78,57 @@ const COMPUTERS = [
   { id: "sandbox", icon: Box, label: "Su propia computadora", hint: "Un contenedor solo para este bot. Solo ve su carpeta de trabajo." },
   { id: "mac", icon: Laptop, label: "Tu Mac", hint: "Ve tus archivos y tu navegador. Cada comando riesgoso pasa por el revisor." },
 ] as const;
+
+/** What Iván approved with "Permitir siempre", so he can see what the bot no longer asks about and take it back. */
+function AllowedCommands({ bot }: { bot: string }) {
+  const allowlist = useAllowlist(bot);
+  const revoke = useRevokeAllowed(bot);
+  if (!allowlist.data?.length) return null;
+  return (
+    <div className="space-y-2 border-t pt-5">
+      <p className="text-sm font-medium">Ya no te pregunta por</p>
+      <ul className="space-y-1.5">
+        {allowlist.data.map((pattern) => (
+          <li key={pattern} className="flex items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1 truncate">{pattern}</span>
+            <Button size="sm" variant="ghost" disabled={revoke.isPending} onClick={() => revoke.mutate(pattern)}>
+              Volver a preguntar
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** What the bot delivered (its /workspace/salida) and its notes, newest first. */
+function FilesTab({ bot }: { bot: string }) {
+  const files = useBotFiles(bot);
+  if (files.isLoading) return <Skeleton className="h-32" />;
+  if (files.isError) return <p className="text-destructive text-sm">{files.error.message}</p>;
+  if (!files.data?.length)
+    return <p className="text-muted-foreground text-sm">{bot} todavía no te ha entregado archivos. Lo que guarde en /workspace/salida o en sus notas aparece aquí.</p>;
+  const images = files.data.filter((f) => f.kind === "image");
+  const documents = files.data.filter((f) => f.kind === "file");
+  return (
+    <div className="space-y-4">
+      {images.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {images.map((f) => (
+            <StoredImage key={f.path} bot={bot} path={f.path} name={f.name} className="aspect-square w-full object-cover" />
+          ))}
+        </div>
+      )}
+      <ul className="space-y-2">
+        {documents.map((f) => (
+          <li key={f.path}>
+            <FileChip name={f.name} detail={`${f.path.split("/")[1]} · ${formatAgo(f.modifiedAt)}`} onClick={() => openAttachment(bot, f)} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function ComputerPicker({ profile }: { profile: BotProfile }) {
   const update = useUpdateBot(profile.name);
@@ -217,6 +270,8 @@ function ProfileTab({ profile }: { profile: BotProfile }) {
       </form>
 
       <ComputerPicker profile={profile} />
+
+      <AllowedCommands bot={profile.name} />
 
       <div className="space-y-2 border-t pt-5">
         <p className="text-sm font-medium">Este mes</p>
@@ -765,20 +820,24 @@ function ConnectionsTab({ bot }: { bot: string }) {
   );
 }
 
-function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; onTabChange: (t: PanelTab | null) => void }) {
+function PanelBody({ name, tab, onTabChange, onAskScreen }: { name: string; tab: PanelTab; onTabChange: (t: PanelTab | null) => void; onAskScreen?: () => void }) {
   const profile = useBotProfile(name);
   return (
     <Tabs value={tab} onValueChange={(v) => onTabChange(v as PanelTab)} className="flex h-full flex-col gap-0">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+        {/* Seven tabs don't fit in 384 px: they scroll, and the fade says there's more. */}
+        <div className="min-w-0 flex-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none]">
         <TabsList>
           <TabsTrigger value="perfil">Perfil</TabsTrigger>
           <TabsTrigger value="pantalla">Pantalla</TabsTrigger>
+          <TabsTrigger value="archivos">Archivos</TabsTrigger>
           <TabsTrigger value="rutinas">Rutinas</TabsTrigger>
           <TabsTrigger value="eventos">Eventos</TabsTrigger>
           <TabsTrigger value="conexiones">Conexiones</TabsTrigger>
           <TabsTrigger value="evals">Evals</TabsTrigger>
         </TabsList>
-        <Button variant="ghost" size="icon" className="ml-auto" onClick={() => onTabChange(null)} aria-label="Cerrar panel">
+        </div>
+        <Button variant="ghost" size="icon" className="shrink-0" onClick={() => onTabChange(null)} aria-label="Cerrar panel">
           <X />
         </Button>
       </div>
@@ -787,7 +846,10 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
           {profile.data ? <ProfileTab key={`${name}-${profile.dataUpdatedAt}`} profile={profile.data} /> : <Skeleton className="h-64" />}
         </TabsContent>
         <TabsContent value="pantalla">
-          {profile.data ? <ScreenTab key={name} bot={name} sandboxed={profile.data.computer === "sandbox"} /> : <Skeleton className="h-64" />}
+          {profile.data ? <ScreenTab key={name} bot={name} sandboxed={profile.data.computer === "sandbox"} onAsk={onAskScreen} /> : <Skeleton className="h-64" />}
+        </TabsContent>
+        <TabsContent value="archivos">
+          <FilesTab key={name} bot={name} />
         </TabsContent>
         <TabsContent value="rutinas">
           <RoutinesTab bot={name} />
@@ -807,19 +869,29 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
 }
 
 /** Docked beside the chat on wide screens, a sheet on narrow ones. */
-export function BotPanel({ name, tab, onTabChange }: { name: string; tab: PanelTab | null; onTabChange: (t: PanelTab | null) => void }) {
+export function BotPanel({
+  name,
+  tab,
+  onTabChange,
+  onAskScreen,
+}: {
+  name: string;
+  tab: PanelTab | null;
+  onTabChange: (t: PanelTab | null) => void;
+  onAskScreen?: () => void;
+}) {
   const wide = useMediaQuery("(min-width: 1180px)");
   if (wide)
     return tab ? (
       <aside className="bg-background w-96 shrink-0 border-l">
-        <PanelBody name={name} tab={tab} onTabChange={onTabChange} />
+        <PanelBody name={name} tab={tab} onTabChange={onTabChange} onAskScreen={onAskScreen} />
       </aside>
     ) : null;
   return (
     <Sheet open={tab !== null} onOpenChange={(o) => !o && onTabChange(null)}>
       <SheetContent className="w-full gap-0 p-0 sm:max-w-md [&>button:last-child]:hidden">
         <SheetTitle className="sr-only">Perfil de {name}</SheetTitle>
-        {tab && <PanelBody name={name} tab={tab} onTabChange={onTabChange} />}
+        {tab && <PanelBody name={name} tab={tab} onTabChange={onTabChange} onAskScreen={onAskScreen} />}
       </SheetContent>
     </Sheet>
   );

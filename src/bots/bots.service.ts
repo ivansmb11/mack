@@ -1,21 +1,59 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { join, relative } from "node:path";
+import { parse } from "yaml";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { Response } from "express";
 import { type AgentRecord, DsaService } from "../dsa/dsa.service.js";
-import { HERMES, type Hermes } from "../hermes/hermes.js";
+import { HERMES, type Hermes, patchConfigYaml } from "../hermes/hermes.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import type { RoutineInput } from "./bots.schemas.js";
 import { HermesApi } from "./hermes-api.js";
-import { type Attachment, type AttachmentInput, buildTurn, extractAttachments, extractDeliverables, resolveAttachment } from "./attachments.js";
+import { type Attachment, type AttachmentInput, attachmentKind, buildTurn, extractAttachments, extractDeliverables, resolveAttachment } from "./attachments.js";
 import { ThreadsService, toUsage } from "../threads/threads.service.js";
 import { type Origin, readOrigin, withoutRoutineContext, withRoutineContext } from "../threads/turn-text.js";
 import { isSilentReply, type RoutinePost, type RoutineRun, readRoutinePosts, readRuns } from "./routine-runs.js";
 import { openSse, readSse } from "./sse.js";
 
 export type ChatMessage =
-  | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; attachments: Attachment[]; at: string }
+  | { id: string; role: "user" | "assistant"; content: string; toolsUsed: string[]; toolSteps: ToolStep[]; attachments: Attachment[]; at: string }
   | { id: string; role: "routine"; content: string; routine: RoutinePost["routine"]; failed: boolean; at: string }
   | { id: string; role: "activity"; content: string; origin: Origin; toolsUsed: string[]; at: string };
+
+/** One tool call the bot made, with what it did in a line ("pkill chromium", "click", "https://…"). */
+export interface ToolStep {
+  name: string;
+  detail: string;
+}
+
+const STEP_DETAIL_CHARS = 240;
+/** The argument that best says what a call did, per the tools bots use most; otherwise the first string argument. */
+const DETAIL_ARGS = ["command", "code", "action", "url", "query", "path", "goal", "text"];
+
+function toStep(call: { function?: { name?: string; arguments?: string } }): ToolStep {
+  const name = call.function?.name ?? "herramienta";
+  let args: Record<string, unknown> = {};
+  try {
+    args = JSON.parse(call.function?.arguments ?? "{}") as Record<string, unknown>;
+  } catch {
+    // Truncated or non-JSON arguments: the name alone still says what happened.
+  }
+  const key = DETAIL_ARGS.find((k) => typeof args[k] === "string") ?? Object.keys(args).find((k) => typeof args[k] === "string");
+  const detail = key ? String(args[key]).replace(/\s+/g, " ").trim() : "";
+  return { name, detail: detail.length > STEP_DETAIL_CHARS ? `${detail.slice(0, STEP_DETAIL_CHARS)}…` : detail };
+}
+
+export interface BotFile {
+  name: string;
+  /** Relative to the profile dir: what the attachment download endpoint takes. */
+  path: string;
+  kind: "image" | "file";
+  size: number;
+  modifiedAt: string;
+}
+
+const FILE_FOLDERS = ["salida", "notas"];
+const MAX_LISTED_FILES = 200;
 
 export interface BotSummary extends AgentRecord {
   lastMessage: Pick<ChatMessage, "role" | "content" | "at"> | null;
@@ -39,7 +77,7 @@ interface HermesMessage {
   id: number;
   role: string;
   content: string | null;
-  tool_calls: { function?: { name?: string } }[] | null;
+  tool_calls: { function?: { name?: string; arguments?: string } }[] | null;
   tool_name: string | null;
   timestamp: number;
 }
@@ -93,10 +131,15 @@ const toRoutine = (j: HermesJob): Routine => ({
 export function toChat(rows: HermesMessage[], profileDir = ""): ChatMessage[] {
   const chat: ChatMessage[] = [];
   let pendingTools: string[] = [];
+  let pendingSteps: ToolStep[] = [];
   let origin: Origin | null = null;
   for (const row of rows) {
     if (row.role === "assistant" && row.tool_calls?.length)
-      pendingTools.push(...row.tool_calls.map((c) => c.function?.name ?? "herramienta"));
+      for (const call of row.tool_calls) {
+        const step = toStep(call);
+        pendingTools.push(step.name);
+        pendingSteps.push(step);
+      }
     if ((row.role !== "user" && row.role !== "assistant") || !row.content?.trim()) continue;
     if (row.role === "user") {
       origin = readOrigin(row.content);
@@ -107,12 +150,17 @@ export function toChat(rows: HermesMessage[], profileDir = ""): ChatMessage[] {
       if (!isSilentReply(row.content)) chat.push({ id: String(row.id), role: "activity", origin, content: row.content, toolsUsed: pendingTools, at });
       origin = null;
       pendingTools = [];
+      pendingSteps = [];
       continue;
     }
     const { content, attachments } =
       row.role === "user" ? extractAttachments(profileDir, withoutRoutineContext(row.content)) : extractDeliverables(profileDir, homedir(), row.content);
-    chat.push({ id: String(row.id), role: row.role, content, toolsUsed: row.role === "assistant" ? pendingTools : [], attachments, at });
-    if (row.role === "assistant") pendingTools = [];
+    const assistant = row.role === "assistant";
+    chat.push({ id: String(row.id), role: row.role, content, toolsUsed: assistant ? pendingTools : [], toolSteps: assistant ? pendingSteps : [], attachments, at });
+    if (assistant) {
+      pendingTools = [];
+      pendingSteps = [];
+    }
   }
   return chat;
 }
@@ -225,6 +273,43 @@ export class BotsService {
       release();
       res.end();
     }
+  }
+
+  /** What the bot has delivered to Iván (the contract's /workspace/salida) and its notes, newest first. */
+  async files(name: string): Promise<BotFile[]> {
+    await this.dsas.require(name);
+    const profileDir = this.profiles.profileDir(name);
+    const files: BotFile[] = [];
+    const walk = (dir: string) => {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith(".")) continue;
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isFile()) {
+          const { size, mtime } = statSync(path);
+          files.push({ name: entry.name, path: relative(profileDir, path), kind: attachmentKind(entry.name), size, modifiedAt: mtime.toISOString() });
+        }
+      }
+    };
+    for (const folder of FILE_FOLDERS) walk(join(profileDir, "workspace", folder));
+    return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, MAX_LISTED_FILES);
+  }
+
+  /** Command kinds Iván approved with "Permitir siempre"; Hermes keeps them in the profile's config. */
+  async allowlist(name: string): Promise<string[]> {
+    await this.dsas.require(name);
+    const path = join(this.profiles.profileDir(name), "config.yaml");
+    if (!existsSync(path)) return [];
+    const list = (parse(readFileSync(path, "utf8")) as { command_allowlist?: unknown } | null)?.command_allowlist;
+    return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : [];
+  }
+
+  /** Hermes re-reads hand edits to the allowlist on its own, so no gateway reload is needed. */
+  async revokeAllowed(name: string, pattern: string): Promise<string[]> {
+    const remaining = (await this.allowlist(name)).filter((p) => p !== pattern);
+    patchConfigYaml(join(this.profiles.profileDir(name), "config.yaml"), { command_allowlist: remaining });
+    return remaining;
   }
 
   async attachment(name: string, path: string): Promise<string> {
