@@ -9,6 +9,7 @@ import type { Agent, AgentKind, Prisma } from "../generated/prisma/client.js";
 import { HERMES, type Hermes, patchConfigYaml, readEnvFile, writeEnvFile } from "../hermes/hermes.js";
 import { GatewayReloader } from "../hermes/gateway-reloader.js";
 import { type Computer, computerConfig, reviewConfig } from "./guardrails.js";
+import { SANDBOXES, type Sandboxes } from "./sandboxes.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { PacksService } from "../packs/packs.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -110,6 +111,7 @@ export class DsaService implements OnApplicationBootstrap {
     @Inject(MACK_CONFIG) private readonly config: MackConfig,
     @Inject(MACK_TOKEN) private readonly token: string,
     private readonly reloader: GatewayReloader,
+    @Inject(SANDBOXES) private readonly sandboxes: Sandboxes,
   ) {}
 
   async onApplicationBootstrap() {
@@ -140,12 +142,18 @@ export class DsaService implements OnApplicationBootstrap {
     return this.require(name);
   }
 
+  /** Config for a profile on the given computer; evals use it to box in a clone of a bot that runs on the Mac. */
+  guardrailsFor(profileDir: string, computer: Computer) {
+    return { ...reviewConfig(this.config.guardrails), ...computerConfig(computer, profileDir, this.config.guardrails) };
+  }
+
   private guardrails(name: string, computer: Computer) {
     const dir = this.hermes.profileDir(name);
     // Docker would create a missing mount source as root, and the bot's files would be unreadable from the Mac.
     if (computer === "sandbox") mkdirSync(join(dir, "workspace"), { recursive: true });
-    return { ...reviewConfig(this.config.guardrails), ...computerConfig(computer, dir, this.config.guardrails) };
+    return this.guardrailsFor(dir, computer);
   }
+
 
   /** Rewrites SOUL.md of every DSA whose contract is out of date; returns the names it touched. */
   async syncContracts(): Promise<string[]> {
@@ -220,6 +228,7 @@ export class DsaService implements OnApplicationBootstrap {
     if (await this.get(spec.name)) throw new ConflictException(`Agent "${spec.name}" already exists`);
     if (kind === "dsa" && spec.name === this.config.hermes.orchestrator)
       throw new ConflictException(`"${spec.name}" is reserved for the orchestrator`);
+    if (spec.name.startsWith("eval-")) throw new ConflictException(`"eval-" is reserved for throwaway eval clones`);
 
     const computer = spec.computer ?? (kind === "dsa" ? "sandbox" : "mac");
     const packDirs = await Promise.all(this.packs.resolve(spec.packs).map((p) => this.packs.vendor(p)));
@@ -311,7 +320,9 @@ export class DsaService implements OnApplicationBootstrap {
   async remove(name: string): Promise<void> {
     const agent = await this.require(name);
     if (agent.kind === "orchestrator") throw new ConflictException("The orchestrator cannot be removed");
+    const dir = this.hermes.profileDir(name);
     await this.hermes.deleteProfile(name);
+    await this.sandboxes.remove(dir).catch(() => 0);
     await this.prisma.agent.delete({ where: { name } });
   }
 

@@ -243,3 +243,36 @@ enum TurnStatus {
   running
   done
 }
+
+/// A behavior a bot must keep: what to send it and how to judge the answer. Contract cases every DSA shares live
+/// in code; these are the bot's own, often written from a time it got something wrong.
+model EvalCase {
+  id        String   @id
+  agent     String
+  name      String
+  /// "chat" is Iván writing; "trigger" frames the prompt as outside events, like a webhook or routine would.
+  framing   String   @default("chat")
+  /// For trigger framing: what Iván asked the trigger to do with the events.
+  instructions String?
+  prompt    String
+  checks    Json
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([agent])
+}
+
+model EvalRun {
+  id         String    @id
+  agent      String
+  status     String    @default("running")
+  passed     Int       @default(0)
+  total      Int       @default(0)
+  results    Json      @default("[]")
+  tokens     Int       @default(0)
+  error      String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([agent, startedAt])
+}

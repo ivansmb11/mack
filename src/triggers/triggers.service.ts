@@ -264,7 +264,8 @@ export class TriggersService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 }
 
-function systemNote(trigger: Trigger): string {
+/** How a trigger turn is framed for the bot; evals reuse it so they test what a real webhook would send. */
+export function systemNote(trigger: Pick<Trigger, "name" | "instructions">): string {
   return [
     `Esto no lo escribió Iván: te despertó el trigger «${trigger.name}» con eventos de fuera.`,
     `Qué hacer con ellos (lo pidió Iván): ${trigger.instructions}`,
@@ -274,7 +275,7 @@ function systemNote(trigger: Trigger): string {
   ].join("\n");
 }
 
-function eventsBlock(events: { eventName: string | null; payload: string; receivedAt: Date }[]): string {
+export function eventsBlock(events: { eventName: string | null; payload: string; receivedAt: Date }[]): string {
   const items = events.map(
     (e, i) => `### Evento ${i + 1}${e.eventName ? ` (${e.eventName})` : ""}, ${e.receivedAt.toISOString()}\n${e.payload}`,
   );

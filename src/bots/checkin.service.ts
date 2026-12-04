@@ -31,6 +31,8 @@ export interface CheckinDigest {
     active: { queued: number; running: number };
   };
   renewals: { id: string; provider: string; plan: string; monthlyUsd: number; renewsOn: string }[];
+  /** Eval runs that finished with failures: a bot drifting from how it should behave. */
+  evals: { agent: string; passed: number; total: number; failing: string[]; at: string | null }[];
 }
 
 /**
@@ -51,12 +53,13 @@ export class CheckinService {
   ) {}
 
   async digest(since = new Date(Date.now() - DEFAULT_WINDOW_MS), now = new Date()): Promise<CheckinDigest> {
-    const [health, budgets, finished, active, subscriptions] = await Promise.all([
+    const [health, budgets, finished, active, subscriptions, evalRuns] = await Promise.all([
       this.matrix.health(),
       this.ledger.budgets(),
       this.prisma.factoryJob.findMany({ where: { finishedAt: { gte: since } }, orderBy: { finishedAt: "asc" } }),
       this.prisma.factoryJob.groupBy({ by: ["status"], where: { status: { in: ["queued", "running"] } }, _count: { _all: true } }),
       this.ledger.listSubscriptions(),
+      this.prisma.evalRun.findMany({ where: { status: "done", finishedAt: { gte: since } }, orderBy: { finishedAt: "asc" } }),
     ]);
     const count = (status: string) => active.find((a) => a.status === status)?._count._all ?? 0;
 
@@ -91,6 +94,15 @@ export class CheckinService {
         const days = daysUntil(renewsOn, now);
         return days >= 0 && days <= RENEWAL_NOTICE_DAYS ? [{ id, provider, plan, monthlyUsd, renewsOn }] : [];
       }),
+      evals: evalRuns
+        .filter((r) => r.passed < r.total)
+        .map((r) => ({
+          agent: r.agent,
+          passed: r.passed,
+          total: r.total,
+          failing: (r.results as { name: string; passed: boolean }[]).filter((c) => !c.passed).map((c) => c.name),
+          at: r.finishedAt?.toISOString() ?? null,
+        })),
     };
   }
 

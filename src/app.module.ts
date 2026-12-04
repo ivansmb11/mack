@@ -6,6 +6,7 @@ import { ConfigModule } from "./config/config.module.js";
 import { BotsModule } from "./bots/bots.module.js";
 import { ConnectionsModule } from "./connections/connections.module.js";
 import { DsaModule } from "./dsa/dsa.module.js";
+import { EvalsModule } from "./evals/evals.module.js";
 import { FactoryModule } from "./factory/factory.module.js";
 import { HermesModule } from "./hermes/hermes.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
@@ -36,6 +37,7 @@ class AuthModule {}
     DsaModule,
     BotsModule,
     ConnectionsModule,
+    EvalsModule,
     MatrixModule,
     FactoryModule,
     OpenAiModule,

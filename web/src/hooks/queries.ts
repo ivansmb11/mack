@@ -25,6 +25,8 @@ import type {
   Subscription,
   Trigger,
   TriggerInput,
+  EvalCase,
+  EvalRun,
   CatalogEntry,
   Connection,
   ConnectionFlow,
@@ -40,6 +42,8 @@ export const keys = {
   routineRuns: (name: string, id: string) => ["bots", name, "routines", id, "runs"],
   triggers: (name: string) => ["bots", name, "triggers"],
   connections: (name: string) => ["bots", name, "connections"],
+  evalCases: (name: string) => ["bots", name, "evals", "cases"],
+  evalRuns: (name: string) => ["bots", name, "evals", "runs"],
   catalog: ["connections", "catalog"],
   groups: ["groups"],
   groupMessages: (id: string) => ["groups", id, "messages"],
@@ -298,6 +302,33 @@ export function useConnectionMutations(name: string) {
     }),
     flow: (flowId: string) => api<ConnectionFlow>(`/api/bots/${name}/connections/flows/${flowId}`),
     refresh,
+  };
+}
+
+export const useEvalCases = (name: string) =>
+  useQuery({ queryKey: keys.evalCases(name), queryFn: () => api<EvalCase[]>(`/api/bots/${name}/evals/cases`) });
+
+/** Polls while a run is in progress; a run takes a few minutes. */
+export const useEvalRuns = (name: string) =>
+  useQuery({
+    queryKey: keys.evalRuns(name),
+    queryFn: () => api<EvalRun[]>(`/api/bots/${name}/evals/runs`),
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "running") ? 4_000 : false),
+  });
+
+export function useEvalMutations(name: string) {
+  const qc = useQueryClient();
+  return {
+    start: useMutation({
+      mutationFn: (only?: string[]) => post<EvalRun>(`/api/bots/${name}/evals/runs`, { only }),
+      onSuccess: () => (toast.success(`Evals de ${name} corriendo en un clon desechable. Tardan unos minutos.`), qc.invalidateQueries({ queryKey: keys.evalRuns(name) })),
+      onError: fail,
+    }),
+    removeCase: useMutation({
+      mutationFn: (id: string) => del(`/api/bots/${name}/evals/cases/${id}`),
+      onSuccess: () => qc.invalidateQueries({ queryKey: keys.evalCases(name) }),
+      onError: fail,
+    }),
   };
 }
 

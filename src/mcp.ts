@@ -212,6 +212,64 @@ server.registerTool(
   async ({ agent, computer }) => asText(await api("PATCH", `/api/bots/${agent}`, { computer })),
 );
 
+const checkShape = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("silent") }),
+  z.object({ type: z.literal("not_silent") }),
+  z.object({ type: z.literal("contains"), text: z.string() }),
+  z.object({ type: z.literal("not_contains"), text: z.string() }),
+  z.object({ type: z.literal("rubric"), text: z.string().describe("Criterio en una o dos frases que un modelo barato pueda juzgar") }),
+]);
+
+server.registerTool(
+  "eval_cases",
+  { description: "Casos de evaluación de un bot: los del contrato (todos los DSAs) y los suyos propios.", inputSchema: { agent: z.string() } },
+  async ({ agent }) => asText(await api("GET", `/api/bots/${agent}/evals/cases`)),
+);
+
+server.registerTool(
+  "eval_add_case",
+  {
+    description:
+      "Agrega un caso a las evals de un bot, casi siempre a partir de algo que hizo mal. Usa la skill mack-evals para redactarlo. " +
+      "framing chat = Iván le escribe; trigger = llega como eventos de fuera (requiere instructions).",
+    inputSchema: {
+      agent: z.string(),
+      name: z.string(),
+      framing: z.enum(["chat", "trigger"]).optional(),
+      instructions: z.string().optional(),
+      prompt: z.string(),
+      checks: z.array(checkShape).min(1),
+    },
+  },
+  async ({ agent, ...input }) => asText(await api("POST", `/api/bots/${agent}/evals/cases`, input)),
+);
+
+server.registerTool(
+  "eval_remove_case",
+  { description: "Quita un caso propio de las evals de un bot (los del contrato no se quitan).", inputSchema: { agent: z.string(), id: z.string() } },
+  async ({ agent, id }) => asText(await api("DELETE", `/api/bots/${agent}/evals/cases/${id}`)),
+);
+
+server.registerTool(
+  "eval_run",
+  {
+    description:
+      "Corre las evals de un bot contra un clon desechable (mismo SOUL, skills y memoria; en su propio contenedor). Tarda unos minutos y gasta tokens del bot. " +
+      "Regresa el id de la corrida; consulta el resultado con eval_results.",
+    inputSchema: { agent: z.string(), only: z.array(z.string()).optional().describe("Ids de casos; vacío = todos") },
+  },
+  async ({ agent, only }) => asText(await api("POST", `/api/bots/${agent}/evals/runs`, { only })),
+);
+
+server.registerTool(
+  "eval_results",
+  {
+    description: "Resultados de evals de un bot: una corrida por id, o las últimas 10.",
+    inputSchema: { agent: z.string(), runId: z.string().optional() },
+  },
+  async ({ agent, runId }) => asText(await api("GET", runId ? `/api/bots/${agent}/evals/runs/${runId}` : `/api/bots/${agent}/evals/runs`)),
+);
+
 server.registerTool(
   "ledger_summary",
   { description: "Gasto del mes: tokens y USD por agente, presupuestos, suscripciones y total." },

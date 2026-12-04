@@ -43,6 +43,8 @@ const ConfigSchema = z.object({
           image: z.string().default("nousresearch/hermes-sandbox:desktop"),
           cpus: z.number().positive().default(1),
           memoryMb: z.number().int().min(512).default(1536),
+          /** Docker CLI pointed at the bots' VM; the same wrapper Hermes gets as HERMES_DOCKER_BINARY. */
+          docker: z.string().default("~/.mack/bin/bots-docker").transform(expandHome),
         })
         .prefault({}),
     })

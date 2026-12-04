@@ -15,6 +15,7 @@ import { fakeHermes, HERMES } from "../src/hermes/hermes.js";
 import { FETCH, type Fetch } from "../src/matrix/fetch.js";
 import { configureApp } from "../src/main.js";
 import { ThreadsService } from "../src/threads/threads.service.js";
+import { SANDBOXES } from "../src/dsa/sandboxes.js";
 import { loadPacks } from "../src/packs/packs.js";
 import { PacksService } from "../src/packs/packs.service.js";
 
@@ -63,7 +64,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       skillPacks: ["demo"],
       repoRoots: [repos],
     },
-    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024 } },
+    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, docker: "docker-test" } },
     pricing: opts.pricing ?? {},
   };
   const hermes = fakeHermes(config.hermes.home);
@@ -86,12 +87,14 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     },
   };
 
+  const sandboxes = { removed: [] as string[], pruned: 0, remove: async (dir: string) => (sandboxes.removed.push(dir), 1), prune: async () => (sandboxes.pruned++, 0) };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MACK_CONFIG).useValue(config)
     .overrideProvider(MACK_TOKEN).useValue(TOKEN)
     .overrideProvider(HERMES).useValue(hermes)
     .overrideProvider(PacksService).useValue(packs)
     .overrideProvider(FETCH).useValue(opts.fetch ?? (async () => new Response("{}")))
+    .overrideProvider(SANDBOXES).useValue(sandboxes)
     .overrideProvider(AGENT_RUNNER).useValue(opts.runner ?? (async () => ({ commits: [], completed: true, output: "" })))
     .overrideProvider(SANDBOX_JANITOR).useValue(opts.janitor ?? (async () => 0))
     .compile();
@@ -110,6 +113,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
     repos,
     config,
     hermes,
+    sandboxes,
     vendored,
     get: <T>(token: unknown) => moduleRef.get(token as never) as T,
     api: {

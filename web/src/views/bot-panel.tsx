@@ -24,6 +24,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EvalsTab } from "./evals-tab";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentAction, useBotProfile, useConnectionCatalog, useConnectionMutations, useConnections, useHealth, useRoutineMutations, useRoutineRuns, useRoutines, useTriggerMutations, useTriggers, useUpdateBot } from "@/hooks/queries";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -32,7 +33,7 @@ import type { BotProfile, CatalogEntry, Connection, Routine, Trigger, TriggerKin
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
-export type PanelTab = "perfil" | "rutinas" | "eventos" | "conexiones";
+export type PanelTab = "perfil" | "rutinas" | "eventos" | "conexiones" | "evals";
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -773,6 +774,7 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
           <TabsTrigger value="rutinas">Rutinas</TabsTrigger>
           <TabsTrigger value="eventos">Eventos</TabsTrigger>
           <TabsTrigger value="conexiones">Conexiones</TabsTrigger>
+          <TabsTrigger value="evals">Evals</TabsTrigger>
         </TabsList>
         <Button variant="ghost" size="icon" className="ml-auto" onClick={() => onTabChange(null)} aria-label="Cerrar panel">
           <X />
@@ -790,6 +792,9 @@ function PanelBody({ name, tab, onTabChange }: { name: string; tab: PanelTab; on
         </TabsContent>
         <TabsContent value="conexiones">
           <ConnectionsTab key={name} bot={name} />
+        </TabsContent>
+        <TabsContent value="evals">
+          <EvalsTab key={name} bot={name} />
         </TabsContent>
       </div>
     </Tabs>

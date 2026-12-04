@@ -249,3 +249,44 @@ export interface ApprovalRequest {
   command?: string;
   choices: ApprovalChoice[];
 }
+
+export type EvalCheck =
+  | { type: "silent" }
+  | { type: "not_silent" }
+  | { type: "contains"; text: string }
+  | { type: "not_contains"; text: string }
+  | { type: "rubric"; text: string };
+
+export interface EvalCase {
+  id: string;
+  name: string;
+  framing: "chat" | "trigger";
+  instructions?: string | null;
+  prompt: string;
+  checks: EvalCheck[];
+  /** Shared by every DSA; can't be removed. */
+  contract?: boolean;
+}
+
+export interface EvalCaseResult {
+  id: string;
+  name: string;
+  contract: boolean;
+  passed: boolean;
+  reply: string;
+  checks: { check: EvalCheck; pass: boolean; why?: string }[];
+  tokens: number;
+}
+
+export interface EvalRun {
+  id: string;
+  agent: string;
+  status: "running" | "done" | "failed";
+  passed: number;
+  total: number;
+  results: EvalCaseResult[];
+  tokens: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}

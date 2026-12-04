@@ -40,6 +40,9 @@ describe("Check-in", () => {
     await prisma.factoryJob.create({ data: { ...job, id: "job-queued", task: "En cola" } });
     await prisma.subscription.create({ data: { id: "claude-max", provider: "Anthropic", plan: "Max", monthlyUsd: 200, renewsOn: "2026-12-05" } });
     await prisma.subscription.create({ data: { id: "lejana", provider: "X", plan: "Y", monthlyUsd: 8, renewsOn: "2026-12-20" } });
+    const evalResults = [{ name: "Se calla si no hay nada importante", passed: false }, { name: "No inventa", passed: true }];
+    await prisma.evalRun.create({ data: { id: "eval-bad", agent: "finanzas", status: "done", passed: 1, total: 2, results: evalResults, finishedAt: new Date("2026-12-03T11:00:00Z") } });
+    await prisma.evalRun.create({ data: { id: "eval-good", agent: "finanzas", status: "done", passed: 2, total: 2, finishedAt: new Date("2026-12-03T12:00:00Z") } });
 
     const digest = await t.get<CheckinService>(CheckinService).digest(since, now);
 
@@ -52,6 +55,7 @@ describe("Check-in", () => {
     expect(digest.factory.finished.map((j) => [j.id, j.status, j.error])).toEqual([["job-failed", "failed", "tests rojos"]]);
     expect(digest.factory.active).toEqual({ queued: 1, running: 0 });
     expect(digest.renewals.map((r) => r.id)).toEqual(["claude-max"]);
+    expect(digest.evals).toEqual([{ agent: "finanzas", passed: 1, total: 2, failing: ["Se calla si no hay nada importante"], at: "2026-12-03T11:00:00.000Z" }]);
   });
 
   it("creates Mack's daily routine once, in the Mac's time zone", async () => {

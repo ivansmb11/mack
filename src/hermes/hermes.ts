@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parse, stringify } from "yaml";
@@ -15,6 +15,8 @@ export interface Hermes {
   profileDir(name: string): string;
   createProfile(name: string): Promise<void>;
   deleteProfile(name: string): Promise<void>;
+  /** Full copy of a bot (SOUL, config, skills, memory), without its conversations or messaging channels. */
+  cloneProfile(source: string, name: string): Promise<void>;
   serve(name: string): Promise<void>;
   park(name: string): Promise<void>;
   /** Graceful: in-flight turns finish first. Bots only discover MCP servers when the gateway starts. */
@@ -31,6 +33,7 @@ export function cliHermes(bin: string, home: string): Hermes {
     profileDir,
     createProfile: async (name) => void (await hermes("profile", "create", name)),
     deleteProfile: async (name) => void (await hermes("profile", "delete", name, "--yes")),
+    cloneProfile: async (source, name) => void (await hermes("profile", "create", name, "--clone-all", "--clone-from", source, "--no-alias")),
     serve: async (name) => void (await hermes("-p", name, "gateway", "start")),
     park: async (name) => writeFileSync(join(profileDir(name), PARKED_MARKER), ""),
     restartGateway: async () => void (await hermes("gateway", "restart")),
@@ -50,6 +53,11 @@ export function fakeHermes(home: string): Hermes & { served(name: string): boole
     served: (name) => existsSync(profileDir(name)) && !existsSync(marker(name)),
     createProfile: async (name) => void mkdirSync(profileDir(name), { recursive: true }),
     deleteProfile: async (name) => rmSync(profileDir(name), { recursive: true, force: true }),
+    async cloneProfile(source, name) {
+      cpSync(profileDir(source), profileDir(name), { recursive: true });
+      const env = join(profileDir(name), ".env");
+      if (existsSync(env)) writeEnvFile(env, {}, { drop: ["API_SERVER_KEY"] });
+    },
     serve: async (name) => rmSync(marker(name), { force: true }),
     park: async (name) => writeFileSync(marker(name), ""),
   };
