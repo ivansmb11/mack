@@ -33,6 +33,8 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     });
     expect(config.bot_desktop).toMatchObject({ placement: "terminal" });
     expect(config.platform_toolsets.api_server).toContain("computer_use");
+    expect(config.tools.tool_search.defer).not.toContain("computer_use");
+    expect(config.delegation).toEqual({ model: "helper-model" });
     expect(config.browser.headed).toBe(true);
     expect((await t.api.get("/api/agents")).body.find((a: { name: string }) => a.name === "dev").computer).toBe("sandbox");
   });
@@ -44,6 +46,7 @@ describe("Guardrails: auto-review and each bot's computer", () => {
     expect(config.terminal.backend).toBe("local");
     expect(config.browser.headed).toBe(false);
     expect(config.platform_toolsets?.api_server ?? []).not.toContain("computer_use");
+    expect(config.tools.tool_search.defer).toContain("computer_use");
     expect(config.approvals.mode).toBe("smart");
   });
 

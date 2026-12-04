@@ -7,6 +7,8 @@ export type Computer = (typeof COMPUTERS)[number];
 export interface GuardrailSettings {
   /** Cheap model that reviews flagged commands before anyone asks Iván (Grok Bot's auto-review). */
   reviewModel: string;
+  /** Model for the helpers a sandboxed bot delegates to (screen work); same provider and subscription as the bot. */
+  helperModel: string;
   sandbox: { image: string; cpus: number; memoryMb: number; runtime: string | null };
 }
 
@@ -23,6 +25,18 @@ export const REVIEW_POLICY = `Context: this agent is one of Iván's personal ass
 - ESCALATE deleting or overwriting files outside the agent's own profile, workspace and /tmp; git push --force; changes to ~/.hermes, ~/.mack or the Mack repository; launchctl, sudo, system settings, killing processes it did not start.`;
 
 export const SCREEN_IDLE_STOP_MINUTES = 20;
+
+/**
+ * Hermes' default tools.tool_search.defer (hermes_cli/config_defaults.py, v0.23). Deferred tools hide behind
+ * tool_search, and bots asked to "open the browser" reached for the terminal instead of searching, so a bot with a
+ * screen gets the same list minus computer_use. Setting the key replaces Hermes' list wholesale, hence the copy.
+ */
+const HERMES_DEFERRED_TOOLS = [
+  "computer_use", "session_search", "image_generate", "todo_list", "process_manage", "cronjob_manage", "browser_vault",
+  "text_to_speech", "manage_connections", "drive_preview", "gui_tour", "desktop_preview", "annotate_preview",
+  "manage_catalog", "show_tip", "desktop_project", "close_terminal", "set_theme", "read_terminal", "read_window_below",
+  "focus_pane",
+];
 
 /** Hard blocks: these globs deny the command even if the reviewer would approve it. */
 export const DENIED_COMMANDS = [
@@ -52,7 +66,8 @@ export function reviewConfig(settings: GuardrailSettings) {
  */
 export function computerConfig(computer: Computer, profileDir: string, settings: GuardrailSettings) {
   // A headed browser on the Mac would open windows on Iván's own screen.
-  if (computer === "mac") return { terminal: { backend: "local" }, browser: { headed: false } };
+  if (computer === "mac")
+    return { terminal: { backend: "local" }, browser: { headed: false }, tools: { tool_search: { defer: HERMES_DEFERRED_TOOLS } } };
   return {
     terminal: {
       backend: "docker",
@@ -66,5 +81,8 @@ export function computerConfig(computer: Computer, profileDir: string, settings:
     },
     bot_desktop: { placement: "terminal", idle_stop_minutes: SCREEN_IDLE_STOP_MINUTES },
     browser: { headed: true },
+    tools: { tool_search: { defer: HERMES_DEFERRED_TOOLS.filter((t) => t !== "computer_use") } },
+    // Only the model: helpers inherit the bot's provider and credentials, so they run on the same subscription.
+    delegation: { model: settings.helperModel },
   };
 }

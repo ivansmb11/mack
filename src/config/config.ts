@@ -38,6 +38,7 @@ const ConfigSchema = z.object({
   guardrails: z
     .object({
       reviewModel: z.string().default("claude-haiku-5-5"),
+      helperModel: z.string().default("claude-haiku-5-5"),
       sandbox: z
         .object({
           image: z.string().default("nousresearch/hermes-sandbox:desktop"),

@@ -68,7 +68,7 @@ export async function createTestApp(opts: TestAppOptions = {}) {
       skillPacks: ["demo"],
       repoRoots: [repos],
     },
-    guardrails: { reviewModel: "cheap-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, runtime: "runsc-test", docker: "docker-test" } },
+    guardrails: { reviewModel: "cheap-model", helperModel: "helper-model", sandbox: { image: "sandbox:test", cpus: 1, memoryMb: 1024, runtime: "runsc-test", docker: "docker-test" } },
     pricing: opts.pricing ?? {},
   };
   const hermes = fakeHermes(config.hermes.home);
